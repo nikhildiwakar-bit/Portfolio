@@ -19,32 +19,6 @@ const ERRORS: Record<string, ErrorTemplate[]> = {
     { stepIndex: 4, category: 'authentication', summary: 'Ledger API returned 401 Unauthorized — OAuth token expired', log: 'POST /v2/journal-entries -> 401 {"error":"invalid_token","error_description":"The access token expired"}' },
     { stepIndex: 3, category: 'data-validation', summary: 'Journal entry debit/credit mismatch (Δ 0.01) on 3 invoices', log: 'Validation failed: sum(debit)=18420.37 sum(credit)=18420.36 for batch INV-2291..2293' },
   ],
-  wf_support_triage: [
-    { stepIndex: 4, category: 'llm-output', summary: 'Model output failed JSON schema validation (missing "priority")', log: 'SchemaError: required property "priority" not found at $.classification' },
-    { stepIndex: 2, category: 'timeout', summary: 'Vector store query exceeded 10s timeout', log: 'TimeoutError: retrieval did not complete within 10000ms (index=kb-prod-v3)' },
-  ],
-  wf_shipment_alerts: [
-    { stepIndex: 1, category: 'rate-limit', summary: 'Carrier API rate limit hit (429) after 120 requests', log: 'GET /tracking/batch -> 429 Too Many Requests; Retry-After: 60' },
-  ],
-  wf_research_agent: [
-    { stepIndex: 2, category: 'upstream-outage', summary: 'Web tool returned 503 for 7 of 12 sources; agent aborted plan', log: 'ToolError: fetch failed (503) after 3 retries; plan step 4/9 aborted' },
-    { stepIndex: 3, category: 'llm-output', summary: 'Summary exceeded context window (max tokens reached)', log: 'ContextLengthExceeded: input 131,402 tokens > limit 128,000' },
-  ],
-  wf_payment_reconcile: [
-    { stepIndex: 2, category: 'schema-mismatch', summary: 'Bank feed field "amount" changed from number to string', log: 'TypeError: cannot compare string "1,204.50" with number at match_transactions:42' },
-  ],
-  wf_inventory_sync: [
-    { stepIndex: 3, category: 'timeout', summary: 'Storefront API request timed out after 30s', log: 'ETIMEDOUT PUT /products/bulk (30000ms)' },
-  ],
-  wf_release_pipeline: [
-    { stepIndex: 2, category: 'configuration', summary: 'E2E tests failed: missing PORTAL_BASE_URL in test environment', log: 'Error: env PORTAL_BASE_URL is not defined (tests/e2e/setup.ts:12)' },
-  ],
-  wf_dev_preview: [
-    { stepIndex: 1, category: 'configuration', summary: 'Docker build failed: base image tag not found', log: 'manifest for node:22.3-alpine not found: manifest unknown' },
-  ],
-  wf_contract_review: [
-    { stepIndex: 2, category: 'llm-output', summary: 'Renewal date extracted in non-ISO format', log: 'ValidationError: "renewal_date" must match YYYY-MM-DD, got "1st of March"' },
-  ],
   default: [{ stepIndex: 1, category: 'upstream-outage', summary: 'Upstream service returned 502 Bad Gateway', log: 'HTTP 502 Bad Gateway from upstream' }],
 };
 
@@ -52,18 +26,6 @@ const ERRORS: Record<string, ErrorTemplate[]> = {
 const CADENCE: Record<string, number> = {
   wf_invoice_sync: 15,
   wf_lead_enrich: 11,
-  wf_support_triage: 7,
-  wf_nightly_etl: 1440,
-  wf_shipment_alerts: 60,
-  wf_release_pipeline: 190,
-  wf_po_approval: 95,
-  wf_research_agent: 10080,
-  wf_onboarding: 1300,
-  wf_inventory_sync: 5,
-  wf_churn_scoring: 10080,
-  wf_contract_review: 140,
-  wf_payment_reconcile: 1440,
-  wf_dev_preview: 75,
 };
 
 const FAIL_RATE: Record<Workflow['status'], number> = { failing: 0.38, degraded: 0.16, healthy: 0.035, paused: 0.08 };
@@ -85,7 +47,7 @@ function generate(): Execution[] {
       // Make the most recent run of a failing workflow a failure so the story is coherent.
       const failed = wf.status === 'failing' && i === 0 ? true : rand() < FAIL_RATE[wf.status];
       const warning = !failed && rand() < 0.06;
-      const running = i === 0 && wf.id === 'wf_support_triage';
+      const running = i === 0 && wf.id === 'wf_lead_enrich';
       const status: ExecutionStatus = running ? 'running' : failed ? 'failed' : warning ? 'warning' : 'success';
       const err = failed ? templates[Math.floor(rand() * templates.length)]! : undefined;
 

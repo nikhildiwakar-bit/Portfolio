@@ -111,9 +111,7 @@ function LandingNav() {
 function HeroPreview() {
   const rows = [
     { name: 'Invoice sync to ledger', p: 'N8', status: 'Failing', tone: 'text-danger', dot: 'bg-danger', score: 41 },
-    { name: 'Support ticket triage agent', p: 'LG', status: 'Degraded', tone: 'text-warning', dot: 'bg-warning', score: 72 },
     { name: 'Inbound lead enrichment', p: 'ZP', status: 'Healthy', tone: 'text-success', dot: 'bg-success', score: 97 },
-    { name: 'Nightly warehouse ETL', p: 'AF', status: 'Healthy', tone: 'text-success', dot: 'bg-success', score: 93 },
   ];
   const bars = [6, 5, 7, 5, 6, 4, 5, 13, 12, 6, 5, 7, 6, 5, 4, 6, 5, 7, 6, 9, 11, 14];
   return (
@@ -132,7 +130,7 @@ function HeroPreview() {
           <div className="rounded-lg border border-line bg-surface-2">
             <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
               <span className="text-xs font-medium text-fg">Workflows</span>
-              <span className="text-2xs text-fg-subtle">4 of 14</span>
+              <span className="text-2xs text-fg-subtle">2 of 2</span>
             </div>
             <ul className="divide-y divide-line">
               {rows.map((r) => (
