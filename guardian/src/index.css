@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * GUARDIAN design tokens.
+ * Values are space-separated RGB channels so Tailwind can apply opacity
+ * (e.g. `bg-accent/10`). Dark is the default; `.dark` is set on <html>.
+ */
+@layer base {
+  :root {
+    --canvas: 246 248 251;
+    --surface: 255 255 255;
+    --surface-2: 248 250 252;
+    --surface-3: 239 243 248;
+    --line: 226 231 239;
+    --line-strong: 205 213 225;
+    --fg: 15 23 42;
+    --fg-muted: 71 85 105;
+    --fg-subtle: 110 123 145;
+    --accent: 43 98 210;
+    --accent-strong: 30 80 185;
+    --accent-soft: 232 239 252;
+    --accent-fg: 255 255 255;
+    --success: 18 140 92;
+    --warning: 160 122 0;
+    --danger: 205 55 60;
+    --info: 37 118 210;
+    --chart-grid: 226 231 239;
+    color-scheme: light;
+  }
+
+  .dark {
+    --canvas: 9 13 22;
+    --surface: 14 20 33;
+    --surface-2: 18 25 40;
+    --surface-3: 24 33 51;
+    --line: 31 41 61;
+    --line-strong: 45 58 84;
+    --fg: 230 236 245;
+    --fg-muted: 154 166 189;
+    --fg-subtle: 110 122 145;
+    --accent: 96 145 240;
+    --accent-strong: 70 122 228;
+    --accent-soft: 22 35 62;
+    --accent-fg: 255 255 255;
+    --success: 64 196 141;
+    --warning: 230 192 76;
+    --danger: 240 104 104;
+    --info: 100 168 250;
+    --chart-grid: 31 41 61;
+    color-scheme: dark;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-canvas text-fg font-sans antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+    overflow-x: hidden;
+  }
+
+  /* Compact density (Settings → Appearance) */
+  html[data-density='compact'] {
+    font-size: 15px;
+  }
+
+  html[data-reduce-motion='true'] *,
+  html[data-reduce-motion='true'] *::before,
+  html[data-reduce-motion='true'] *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent/70 ring-offset-2 ring-offset-canvas;
+  }
+
+  ::selection {
+    @apply bg-accent/30;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--line-strong)) transparent;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-line bg-surface shadow-card;
+  }
+  .label-eyebrow {
+    @apply text-2xs font-semibold uppercase tracking-[0.08em] text-fg-subtle;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .grid-bg {
+    background-image:
+      linear-gradient(rgb(var(--line) / 0.5) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--line) / 0.5) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+}
+
+/* Recharts: inherit theme colours */
+.recharts-cartesian-grid line {
+  stroke: rgb(var(--chart-grid));
+}
+.recharts-text {
+  fill: rgb(var(--fg-subtle));
+  font-size: 11px;
+}
+.recharts-surface:focus,
+.recharts-wrapper:focus {
+  outline: none;
+}
