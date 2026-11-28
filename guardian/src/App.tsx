@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
 import { IssuesProvider } from '@/context/IssuesContext';
@@ -21,6 +21,10 @@ const ExecutionDetailPage = lazy(() => import('@/pages/app/ExecutionDetailPage')
 const FailureCenterPage = lazy(() => import('@/pages/app/FailureCenterPage'));
 const InsightsPage = lazy(() => import('@/pages/app/InsightsPage'));
 const SettingsPage = lazy(() => import('@/pages/app/SettingsPage'));
+
+// Embedded previews (e.g. a single-file build) can't rely on the URL hash, so
+// VITE_ROUTER=memory keeps navigation in memory instead.
+const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : HashRouter;
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -46,7 +50,7 @@ export function App() {
             <ToastProvider>
               {/* HashRouter keeps deep links working on static hosts (e.g. GitHub Pages)
                   without server rewrites. Switch to BrowserRouter when a server is added. */}
-              <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                 <Suspense fallback={<PageLoader fullscreen />}>
                   <Routes>
                     <Route path="/" element={<LandingPage />} />
@@ -74,7 +78,7 @@ export function App() {
                     <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>
-              </HashRouter>
+              </Router>
             </ToastProvider>
           </IssuesProvider>
         </AuthProvider>

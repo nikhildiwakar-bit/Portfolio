@@ -383,9 +383,13 @@ function SecuritySettings() {
             <Button
               variant="danger"
               onClick={() => {
-                Object.keys(localStorage)
-                  .filter((k) => k.startsWith('guardian.'))
-                  .forEach((k) => localStorage.removeItem(k));
+                try {
+                  Object.keys(localStorage)
+                    .filter((k) => k.startsWith('guardian.'))
+                    .forEach((k) => localStorage.removeItem(k));
+                } catch {
+                  /* storage unavailable */
+                }
                 window.location.replace(window.location.pathname + '#/');
                 window.location.reload();
               }}

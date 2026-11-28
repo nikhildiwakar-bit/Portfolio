@@ -48,7 +48,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const persist = useCallback((u: User | null) => {
     setUser(u);
     if (u) writeStorage(KEY, u);
-    else localStorage.removeItem(KEY);
+    else {
+      try {
+        localStorage.removeItem(KEY);
+      } catch {
+        /* storage unavailable */
+      }
+    }
   }, []);
 
   const login = useCallback(
