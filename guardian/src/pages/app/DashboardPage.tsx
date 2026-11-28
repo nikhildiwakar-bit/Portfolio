@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Activity, AlertOctagon, ArrowRight, BrainCircuit, CheckCircle2, ClipboardCheck, PlusCircle, RotateCcw, ShieldAlert, Workflow as WorkflowIcon, XCircle } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
-import { DemoTag, EmptyState, HealthBar, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
+import { DemoTag, EmptyState, ErrorState, HealthBar, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
 import { Tabs } from '@/components/ui/Tabs';
 import { ButtonLink } from '@/components/ui/Button';
 import { SeverityBadge, WorkflowStatusBadge } from '@/components/ui/Badge';
@@ -44,6 +44,9 @@ export default function DashboardPage() {
   const insights = useQuery(() => listInsights(), []);
   const failedRuns = useQuery(() => listExecutions({ status: 'failed' }), []);
 
+  const failedQuery = [overview, stats, workflows, activity, insights, failedRuns].find((q) => q.error);
+  const retryAll = () => [overview, stats, workflows, activity, insights, failedRuns].forEach((q) => q.refetch());
+
   const days = Number(range);
   const current = useMemo(() => stats.data?.slice(-days) ?? [], [stats.data, days]);
   const previous = useMemo(() => (days < 30 ? stats.data?.slice(-days * 2, -days) ?? [] : []), [stats.data, days]);
@@ -76,6 +79,12 @@ export default function DashboardPage() {
         description="Reliability overview for your workspace. All figures below are sample data, not live monitoring."
         actions={<Tabs idPrefix="range" variant="pill" value={range} onChange={setRange} items={[{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]} />}
       />
+
+      {failedQuery?.error && (
+        <Card>
+          <ErrorState error={failedQuery.error} onRetry={retryAll} title="Some dashboard data could not be loaded" />
+        </Card>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Workflows monitored" value={overview.data?.totalWorkflows ?? '—'} loading={overview.loading && !overview.data} icon={<WorkflowIcon className="h-4 w-4" />} footer={overview.data ? `${overview.data.activeWorkflows} active · ${overview.data.statusBreakdown.paused} paused` : undefined} to="/app/workflows" />

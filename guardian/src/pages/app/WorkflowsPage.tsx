@@ -4,14 +4,13 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Download, Search, Search
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Form';
-import { DemoTag, EmptyState, HealthBar, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
+import { DemoTag, EmptyState, ErrorState, HealthBar, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
 import { WorkflowStatusBadge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
 import { useQuery } from '@/hooks/useQuery';
 import { useDebounce } from '@/hooks/useDebounce';
 import { listWorkflows } from '@/services/api';
 import { PLATFORM_LIST, PLATFORMS } from '@/data/platforms';
-import { WORKFLOWS } from '@/data/workflows';
 import { cn, formatNumber, successRate, timeAgo, formatDateTime } from '@/lib/utils';
 import { downloadCsv } from '@/lib/csv';
 import type { PlatformId, Workflow, WorkflowStatus } from '@/types';
@@ -43,18 +42,21 @@ export default function WorkflowsPage() {
     setParams(next, { replace: true });
   };
 
-  const { data, loading } = useQuery(() => listWorkflows({ search: q, status, platform, environment }), [q, status, platform, environment]);
+  const { data, loading, error, refetch } = useQuery(() => listWorkflows({ search: q, status, platform, environment }), [q, status, platform, environment]);
 
   const rows = useMemo(() => {
     const list = [...(data ?? [])].sort(SORTERS[sort.key]);
     return sort.dir === 'desc' ? list.reverse() : list;
   }, [data, sort]);
 
+  // Unfiltered list, used only for the tab counts.
+  const everything = useQuery(() => listWorkflows(), []);
   const counts = useMemo(() => {
-    const c: Record<StatusFilter, number> = { all: WORKFLOWS.length, healthy: 0, degraded: 0, failing: 0, paused: 0 };
-    WORKFLOWS.forEach((w) => c[w.status]++);
+    const list = everything.data ?? [];
+    const c: Record<StatusFilter, number> = { all: list.length, healthy: 0, degraded: 0, failing: 0, paused: 0 };
+    list.forEach((w) => c[w.status]++);
     return c;
-  }, []);
+  }, [everything.data]);
 
   const filtersActive = status !== 'all' || platform !== 'all' || environment !== 'all' || !!search;
   const clear = () => {
@@ -124,7 +126,9 @@ export default function WorkflowsPage() {
           {loading ? 'Loading…' : `${rows.length} workflow${rows.length === 1 ? '' : 's'}`}
         </p>
 
-        {loading && !data ? (
+        {error ? (
+          <ErrorState error={error} onRetry={refetch} />
+        ) : loading && !data ? (
           <div className="space-y-3 p-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
         ) : rows.length === 0 ? (
           <EmptyState icon={<SearchX className="h-5 w-5" />} title="No workflows match your filters" description="Try a different search term or clear the filters." action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />

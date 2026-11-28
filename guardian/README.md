@@ -26,6 +26,12 @@ Sign in with **Fill in demo account** on the login page, or any well-formed emai
 
 The build uses relative asset paths and hash routing (`#/app/...`), so `dist/` can be served from any static host or sub-path (e.g. GitHub Pages) without server rewrites.
 
+## Documentation
+
+- [`docs/AUDIT_PHASE1.md`](docs/AUDIT_PHASE1.md): Phase 1 audit, bugs fixed, limitations, where demo data lives
+- [`docs/PHASE2_PLAN.md`](docs/PHASE2_PLAN.md): backend architecture, database design, API, security review, step-by-step plan, risks
+- [`.env.example`](.env.example): configuration (`VITE_USE_MOCK_API`, `VITE_API_BASE_URL`). Never put secrets in `VITE_*` variables.
+
 ## Tech stack
 
 React 18 · TypeScript (strict) · Vite 5 · Tailwind CSS 3 · React Router 6 · Recharts 2 · Lucide icons · clsx
@@ -41,7 +47,8 @@ guardian/
     ├── index.css              # Design tokens (CSS variables, dark + light)
     ├── types/                 # Domain model (Workflow, Execution, Issue, Insight…)
     ├── data/                  # DEMO DATA — deterministic, seeded, clearly labelled
-    ├── services/api.ts        # Data-access layer (the only thing pages call)
+    ├── config/env.ts          # The only place environment variables are read
+    ├── services/              # api.ts (data, demo today), auth.ts (simulated), http.ts (Phase 2 client)
     ├── context/               # Auth (simulated), Preferences, Issues/approvals, Toasts
     ├── hooks/                 # useQuery, useDebounce, useLocalStorage, useMediaQuery…
     ├── lib/                   # Formatting, validation, CSV export
@@ -85,7 +92,7 @@ guardian/
 - **Browser-local persistence.** Settings, decisions, dismissed insights and muted workflows live in `localStorage` and aren't shared between users or devices.
 - **Execution history** covers a 7-day sample (up to 28 runs per workflow); aggregate counters cover 30 days.
 - **Hash routing** (`#/app`) is used for static hosting; switch to `BrowserRouter` once a server handles SPA fallbacks.
-- No automated test suite is committed yet (Phase 1 was verified with Playwright scripts run against the production build).
+- End-to-end scripts live in `tests/e2e/` (Playwright) but are not yet wired into `npm scripts` or CI; no unit tests yet.
 
 ## Recommended Phase 2 architecture
 

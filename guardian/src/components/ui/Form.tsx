@@ -112,6 +112,7 @@ export function Toggle({ checked, onChange, label, description, disabled }: { ch
         id={id}
         type="button"
         role="switch"
+        aria-label={label}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}

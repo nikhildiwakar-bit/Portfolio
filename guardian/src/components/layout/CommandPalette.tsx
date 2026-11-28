@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { Activity, CornerDownLeft, History, Search, ShieldAlert } from 'lucide-react';
-import { WORKFLOWS } from '@/data/workflows';
-import { EXECUTIONS } from '@/data/executions';
+import { listExecutions, listWorkflows } from '@/services/api';
+import { useQuery } from '@/hooks/useQuery';
+import { useDebounce } from '@/hooks/useDebounce';
+import type { Execution } from '@/types';
 import { useIssues } from '@/context/IssuesContext';
 import { NAV_SECTIONS } from './nav';
 import { cn } from '@/lib/utils';
@@ -25,6 +27,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const { issues } = useIssues();
+  const { data: workflows } = useQuery(() => listWorkflows(), []);
+  const debounced = useDebounce(q, 200).trim();
+  const { data: execHits } = useQuery(() => (debounced ? listExecutions({ search: debounced }) : Promise.resolve([] as Execution[])), [debounced]);
 
   useEffect(() => {
     if (open) {
@@ -38,13 +43,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const term = q.trim().toLowerCase();
     const pages: Result[] = NAV_SECTIONS.flatMap((s) => s.items).map((i) => ({ id: i.to, group: 'Pages', label: i.label, to: i.to, icon: i.icon }));
     const match = (...v: string[]) => !term || v.some((x) => x.toLowerCase().includes(term));
-    const wf: Result[] = WORKFLOWS.filter((w) => match(w.name, w.team, w.owner, ...w.tags)).map((w) => ({ id: w.id, group: 'Workflows', label: w.name, sub: `${w.team} · ${w.status}`, to: `/app/workflows/${w.id}`, icon: Activity }));
+    const wf: Result[] = (workflows ?? []).filter((w) => match(w.name, w.team, w.owner, ...w.tags)).map((w) => ({ id: w.id, group: 'Workflows', label: w.name, sub: `${w.team} · ${w.status}`, to: `/app/workflows/${w.id}`, icon: Activity }));
     const is: Result[] = issues.filter((i) => match(i.title, i.workflowName, i.id)).map((i) => ({ id: i.id, group: 'Issues', label: i.title, sub: `${i.id.toUpperCase().replace('_', '-')} · ${i.severity}`, to: `/app/failures?issue=${i.id}`, icon: ShieldAlert }));
     const ex: Result[] = term
-      ? EXECUTIONS.filter((e) => match(e.id, e.errorSummary ?? '')).slice(0, 5).map((e) => ({ id: e.id, group: 'Executions', label: e.id, sub: `${e.workflowName} · ${e.status}`, to: `/app/executions/${e.id}`, icon: History }))
+      ? (execHits ?? []).slice(0, 5).map((e) => ({ id: e.id, group: 'Executions', label: e.id, sub: `${e.workflowName} · ${e.status}`, to: `/app/executions/${e.id}`, icon: History }))
       : [];
     return [...pages.filter((p) => match(p.label)), ...wf.slice(0, term ? 6 : 4), ...is.slice(0, term ? 5 : 3), ...ex];
-  }, [q, issues]);
+  }, [q, issues, workflows, execHits]);
 
   useEffect(() => setActive(0), [q]);
 

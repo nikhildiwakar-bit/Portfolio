@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BellOff, Bell, Bot, ChevronRight, Copy, Download, GitBranch, Globe, Clock, Shuffle, Zap, ShieldAlert, History, SearchX } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { DemoTag, EmptyState, HealthBar, KeyValue, PlatformMark, Skeleton } from '@/components/ui/Misc';
+import { DemoTag, EmptyState, ErrorState, HealthBar, KeyValue, PlatformMark, Skeleton } from '@/components/ui/Misc';
 import { IssueStatusBadge, SeverityBadge, WorkflowStatusBadge, Badge } from '@/components/ui/Badge';
 import { Tabs, tabPanelProps } from '@/components/ui/Tabs';
 import { Select } from '@/components/ui/Form';
@@ -45,6 +45,8 @@ export default function WorkflowDetailPage() {
     runs.data?.forEach((e) => e.steps.forEach((s) => s.status === 'failed' && (c[s.stepId] = (c[s.stepId] ?? 0) + 1)));
     return c;
   }, [runs.data]);
+
+  if (wf.error) return <ErrorState error={wf.error} onRetry={wf.refetch} />;
 
   if (wf.loading && !workflow) {
     return (

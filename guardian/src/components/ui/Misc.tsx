@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { FlaskConical } from 'lucide-react';
+import { FlaskConical, TriangleAlert } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { PLATFORMS } from '@/data/platforms';
 import type { PlatformId } from '@/types';
@@ -15,6 +16,24 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
       <p className="text-sm font-medium text-fg">{title}</p>
       {description && <p className="mt-1 max-w-sm text-sm text-fg-subtle">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+/** Shown when loading data failed. Always offers a retry. */
+export function ErrorState({ error, onRetry, title = 'Could not load this data' }: { error?: Error | null; onRetry?: () => void; title?: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-12 text-center" role="alert">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-danger/30 bg-danger/10 text-danger">
+        <TriangleAlert className="h-5 w-5" aria-hidden />
+      </div>
+      <p className="text-sm font-medium text-fg">{title}</p>
+      <p className="mt-1 max-w-sm text-sm text-fg-subtle">{error?.message ?? 'Something went wrong. Please try again.'}</p>
+      {onRetry && (
+        <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
+          Try again
+        </Button>
+      )}
     </div>
   );
 }

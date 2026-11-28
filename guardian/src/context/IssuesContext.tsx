@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import type { ApprovalDecision, Issue } from '@/types';
-import { ISSUES } from '@/data/issues';
+import { listIssues } from '@/services/api';
+import { useQuery } from '@/hooks/useQuery';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 
 /**
@@ -16,6 +17,9 @@ type Decisions = Record<string, ApprovalDecision>;
 
 interface IssuesState {
   issues: Issue[];
+  loading: boolean;
+  error: Error | null;
+  refetch: () => void;
   decide: (issueId: string, decision: ApprovalDecision) => void;
   resolve: (issueId: string) => void;
   resetDemo: () => void;
@@ -27,15 +31,17 @@ export function IssuesProvider({ children }: { children: ReactNode }) {
   const [decisions, setDecisions] = useLocalStorage<Decisions>('guardian.decisions', {});
   const [resolved, setResolved] = useLocalStorage<string[]>('guardian.resolved', []);
 
+  const { data: base, loading, error, refetch } = useQuery(() => listIssues(), []);
+
   const issues = useMemo<Issue[]>(
     () =>
-      ISSUES.map((i) => {
+      (base ?? []).map((i) => {
         const d = decisions[i.id];
         if (resolved.includes(i.id)) return { ...i, status: 'resolved', decision: d ?? i.decision };
         if (d) return { ...i, decision: d, status: d.outcome === 'approved' ? 'approved' : 'rejected' };
         return i;
       }),
-    [decisions, resolved],
+    [base, decisions, resolved],
   );
 
   const decide = useCallback((issueId: string, decision: ApprovalDecision) => setDecisions((d) => ({ ...d, [issueId]: decision })), [setDecisions]);
@@ -45,7 +51,7 @@ export function IssuesProvider({ children }: { children: ReactNode }) {
     setResolved([]);
   }, [setDecisions, setResolved]);
 
-  const value = useMemo(() => ({ issues, decide, resolve, resetDemo }), [issues, decide, resolve, resetDemo]);
+  const value = useMemo(() => ({ issues, loading, error, refetch, decide, resolve, resetDemo }), [issues, loading, error, refetch, decide, resolve, resetDemo]);
   return <IssuesContext.Provider value={value}>{children}</IssuesContext.Provider>;
 }
 

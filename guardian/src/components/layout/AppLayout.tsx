@@ -6,7 +6,8 @@ import { CommandPalette } from './CommandPalette';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { useAuth } from '@/context/AuthContext';
 import { usePreferences } from '@/context/PreferencesContext';
-import { ACTIVITY } from '@/data/insights';
+import { useQuery } from '@/hooks/useQuery';
+import { getActivity } from '@/services/api';
 import { cn, initials, timeAgo } from '@/lib/utils';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 
@@ -40,6 +41,8 @@ function Topbar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void
   const { resolvedTheme, update } = usePreferences();
   const navigate = useNavigate();
   const [readAt, setReadAt] = useLocalStorage<number>('guardian.notificationsReadAt', 0);
+  const { data: activityData } = useQuery(() => getActivity(), []);
+  const ACTIVITY = activityData ?? [];
   const unread = ACTIVITY.filter((a) => new Date(a.at).getTime() > readAt).length;
 
   return (

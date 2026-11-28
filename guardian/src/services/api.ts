@@ -12,9 +12,11 @@ import type { DailyStat, Execution, ExecutionStatus, Insight, Issue, PlatformId,
 import { WORKFLOWS, workflowById } from '@/data/workflows';
 import { EXECUTIONS } from '@/data/executions';
 import { INSIGHTS, ACTIVITY, DAILY_STATS } from '@/data/insights';
+import { ISSUES } from '@/data/issues';
+import { env } from '@/config/env';
 import { sleep } from '@/lib/utils';
 
-export const IS_DEMO = true;
+export const IS_DEMO = env.useMockApi;
 
 const latency = () => sleep(180 + Math.random() * 220);
 
@@ -68,6 +70,11 @@ export async function listExecutions(q: ExecutionQuery = {}): Promise<Execution[
 export async function getExecution(id: string): Promise<Execution | undefined> {
   await latency();
   return EXECUTIONS.find((e) => e.id === id);
+}
+
+export async function listIssues(): Promise<Issue[]> {
+  await latency();
+  return ISSUES;
 }
 
 export async function listInsights(): Promise<Insight[]> {

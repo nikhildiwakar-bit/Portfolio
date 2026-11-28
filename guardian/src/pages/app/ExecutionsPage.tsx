@@ -4,7 +4,7 @@ import { History, List, Rows3, Search, X } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Form';
-import { DemoTag, EmptyState, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
+import { DemoTag, EmptyState, ErrorState, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
 import { ExecutionStatusBadge } from '@/components/ui/Badge';
 import { ExecutionList } from '@/components/shared/ExecutionList';
 import { useQuery } from '@/hooks/useQuery';
@@ -72,7 +72,7 @@ export default function ExecutionsPage() {
     setLimit(PAGE);
   };
 
-  const { data, loading } = useQuery(() => listExecutions({ status, platform, search: q, sinceHours: Number(timeWindow) }), [status, platform, q, timeWindow]);
+  const { data, loading, error, refetch } = useQuery(() => listExecutions({ status, platform, search: q, sinceHours: Number(timeWindow) }), [status, platform, q, timeWindow]);
   const all = data ?? [];
   const shown = all.slice(0, limit);
 
@@ -142,7 +142,9 @@ export default function ExecutionsPage() {
           )}
         </div>
 
-        {loading && !data ? (
+        {error ? (
+          <ErrorState error={error} onRetry={refetch} />
+        ) : loading && !data ? (
           <div className="space-y-3 p-5">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : all.length === 0 ? (
           <EmptyState icon={<History className="h-5 w-5" />} title="No executions match your filters" description="Widen the time window or clear filters." />

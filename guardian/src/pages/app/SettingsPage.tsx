@@ -51,13 +51,17 @@ function ProfileSettings() {
   const [errors, setErrors] = useState<Errors<typeof initial>>({});
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const errs = { name: validateRequired(v.name, 'Name', 2), email: validateEmail(v.email), title: v.title.length > 60 ? 'Keep the title under 60 characters.' : undefined };
     setErrors(errs);
     if (hasErrors(errs)) return;
-    updateUser({ name: v.name.trim(), email: v.email.trim(), title: v.title.trim() || undefined, timezone: v.timezone });
-    toast({ title: 'Profile updated' });
+    try {
+      await updateUser({ name: v.name.trim(), email: v.email.trim(), title: v.title.trim() || undefined, timezone: v.timezone });
+      toast({ title: 'Profile updated' });
+    } catch (err) {
+      toast({ title: 'Could not update profile', description: err instanceof Error ? err.message : undefined, tone: 'warning' });
+    }
   };
 
   return (
@@ -117,7 +121,7 @@ function WorkspaceSettings() {
     <div className="space-y-6">
       <Card>
         <form onSubmit={submit} noValidate>
-          <CardHeader title="Workspace" description="Settings shared by everyone in this workspace." />
+          <CardHeader title="Workspace" description="Settings shared by everyone in this workspace. In Phase 1 these are saved in this browser only and do not change app behaviour." />
           <CardBody className="grid gap-4 sm:grid-cols-2">
             <Field label="Workspace name" error={errors.name}>
               {(id, d, inv) => <Input id={id} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} aria-describedby={d} invalid={inv} />}
@@ -316,7 +320,7 @@ function SecuritySettings() {
       </Card>
 
       <Card>
-        <CardHeader title="Access & approvals" />
+        <CardHeader title="Access & approvals" description="Simulated in Phase 1: two-factor authentication and session timeout are stored but not enforced." />
         <CardBody className="divide-y divide-line py-1">
           <Toggle
             label="Two-factor authentication"

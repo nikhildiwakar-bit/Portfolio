@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Copy, SearchX, ShieldAlert } from 'lucide-react';
 import { Card, CardBody } from '@/components/ui/Card';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { DemoTag, EmptyState, KeyValue, PlatformMark, Skeleton } from '@/components/ui/Misc';
+import { DemoTag, EmptyState, ErrorState, KeyValue, PlatformMark, Skeleton } from '@/components/ui/Misc';
 import { ExecutionStatusBadge, SeverityBadge } from '@/components/ui/Badge';
 import { Tabs, tabPanelProps } from '@/components/ui/Tabs';
 import { useQuery } from '@/hooks/useQuery';
@@ -20,7 +20,7 @@ type Level = LogLine['level'] | 'all';
 
 export default function ExecutionDetailPage() {
   const { executionId = '' } = useParams();
-  const { data: ex, loading } = useQuery(() => getExecution(executionId), [executionId]);
+  const { data: ex, loading, error, refetch } = useQuery(() => getExecution(executionId), [executionId]);
   const { issues } = useIssues();
   const { toast } = useToast();
   const [tab, setTab] = useState<'steps' | 'logs'>('steps');
@@ -28,6 +28,7 @@ export default function ExecutionDetailPage() {
 
   const logs = useMemo(() => (ex?.logs ?? []).filter((l) => level === 'all' || l.level === level), [ex, level]);
 
+  if (error) return <ErrorState error={error} onRetry={refetch} />;
   if (loading && !ex) return <div className="space-y-4"><Skeleton className="h-6 w-40" /><Skeleton className="h-32 w-full" /><Skeleton className="h-64 w-full" /></div>;
   if (!ex) return <EmptyState icon={<SearchX className="h-5 w-5" />} title="Execution not found" description={`No execution with ID “${executionId}”.`} action={<ButtonLink to="/app/executions" variant="secondary">Back to executions</ButtonLink>} />;
 

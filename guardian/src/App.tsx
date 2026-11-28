@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { env } from '@/config/env';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
 import { IssuesProvider } from '@/context/IssuesContext';
@@ -24,7 +25,7 @@ const SettingsPage = lazy(() => import('@/pages/app/SettingsPage'));
 
 // Embedded previews (e.g. a single-file build) can't rely on the URL hash, so
 // VITE_ROUTER=memory keeps navigation in memory instead.
-const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : HashRouter;
+const Router = env.router === 'memory' ? MemoryRouter : HashRouter;
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user } = useAuth();

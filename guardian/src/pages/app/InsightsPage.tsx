@@ -4,14 +4,13 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, BrainCircuit, EyeOff, FlaskCo
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Form';
-import { EmptyState, PageHeader, Skeleton } from '@/components/ui/Misc';
+import { EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui/Misc';
 import { Badge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
 import { Modal } from '@/components/ui/Overlay';
 import { useQuery } from '@/hooks/useQuery';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
-import { listInsights } from '@/services/api';
-import { workflowById } from '@/data/workflows';
+import { listInsights, listWorkflows } from '@/services/api';
 import { useToast } from '@/context/ToastContext';
 import { cn, timeAgo } from '@/lib/utils';
 import type { Insight, InsightKind } from '@/types';
@@ -41,7 +40,8 @@ function MetricChip({ metric }: { metric: NonNullable<Insight['metric']> }) {
 }
 
 export default function InsightsPage() {
-  const { data, loading } = useQuery(() => listInsights(), []);
+  const { data, loading, error, refetch } = useQuery(() => listInsights(), []);
+  const wfs = useQuery(() => listWorkflows(), []);
   const [params, setParams] = useSearchParams();
   const openId = params.get('insight');
   const [kind, setKind] = useState<KindFilter>('all');
@@ -102,7 +102,11 @@ export default function InsightsPage() {
         </div>
       </div>
 
-      {loading ? (
+      {error ? (
+        <Card>
+          <ErrorState error={error} onRetry={refetch} />
+        </Card>
+      ) : loading ? (
         <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-56 w-full rounded-xl" />)}</div>
       ) : list.length === 0 ? (
         <Card>
@@ -175,7 +179,7 @@ export default function InsightsPage() {
               <h3 className="label-eyebrow">Related workflows</h3>
               <ul className="mt-2 flex flex-wrap gap-2">
                 {open.workflowIds.map((id) => {
-                  const w = workflowById(id);
+                  const w = wfs.data?.find((x) => x.id === id);
                   return w ? (
                     <li key={id}>
                       <Link to={`/app/workflows/${id}`} className="inline-flex rounded-md border border-line bg-surface-2 px-2.5 py-1 text-xs text-fg-muted hover:border-line-strong hover:text-fg">

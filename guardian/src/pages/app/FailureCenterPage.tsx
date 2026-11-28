@@ -4,7 +4,7 @@ import { BrainCircuit, CheckCircle2, ChevronRight, ClipboardCheck, ExternalLink,
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Form';
-import { DemoTag, EmptyState, PageHeader, PlatformMark } from '@/components/ui/Misc';
+import { DemoTag, EmptyState, ErrorState, PageHeader, PlatformMark, Skeleton } from '@/components/ui/Misc';
 import { Badge, IssueStatusBadge, SeverityBadge } from '@/components/ui/Badge';
 import { Tabs } from '@/components/ui/Tabs';
 import { Drawer, Modal } from '@/components/ui/Overlay';
@@ -156,7 +156,7 @@ function IssueDetail({ issue, onApprove, onReject, onResolve }: { issue: Issue; 
 }
 
 export default function FailureCenterPage() {
-  const { issues, decide, resolve, resetDemo } = useIssues();
+  const { issues, decide, resolve, resetDemo, loading: issuesLoading, error: issuesError, refetch: refetchIssues } = useIssues();
   const { user } = useAuth();
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
@@ -261,7 +261,11 @@ export default function FailureCenterPage() {
               </button>
             )}
           </div>
-          {filtered.length === 0 ? (
+          {issuesError ? (
+            <ErrorState error={issuesError} onRetry={refetchIssues} />
+          ) : issuesLoading ? (
+            <div className="space-y-3 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-20 w-full" />)}</div>
+          ) : filtered.length === 0 ? (
             <EmptyState icon={view === 'awaiting-approval' ? <ClipboardCheck className="h-5 w-5" /> : <ShieldAlert className="h-5 w-5" />} title={view === 'awaiting-approval' ? 'No pending approvals' : 'No issues match'} description="Adjust filters or switch tabs." />
           ) : (
             <ul className="divide-y divide-line" aria-label="Issues">
