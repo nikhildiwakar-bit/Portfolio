@@ -64,6 +64,7 @@ export default function Hero() {
         </div>
 
         <motion.div {...fade(0.9)} className="hidden lg:col-span-5 lg:block">
+          <span className="mb-4 ml-auto block w-fit rounded-full border border-cream/20 bg-ink/60 px-4 py-1.5 text-xs backdrop-blur">Ethiopia · Single Origin</span>
           <div className="animate-float ml-auto w-72 rounded-2xl border border-cream/15 bg-ink/50 p-5 backdrop-blur-md">
             <div className="flex gap-0.5 text-caramel" aria-label="5 out of 5 stars">
               {Array.from({ length: 5 }).map((_, i) => <Star key={i} className="h-4 w-4 fill-current" />)}
@@ -72,6 +73,11 @@ export default function Hero() {
             <p className="mt-3 text-xs uppercase tracking-widest text-cream/50">— Weekend regular</p>
           </div>
         </motion.div>
+      </div>
+
+      <div className="absolute bottom-24 right-5 hidden rounded-2xl bg-cream px-5 py-3 text-espresso shadow-2xl sm:block lg:right-12">
+        <p className="text-[10px] uppercase tracking-[0.2em] text-espresso/55">Today’s special</p>
+        <p className="font-serif text-lg">Honey Lavender Latte</p>
       </div>
 
       <a href="#coffee" aria-label="Scroll to featured coffee" className="absolute bottom-7 left-1/2 hidden -translate-x-1/2 text-cream/60 transition hover:text-caramel sm:block">

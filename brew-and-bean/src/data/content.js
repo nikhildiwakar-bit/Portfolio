@@ -1,12 +1,14 @@
 const u = (id, w = 1200) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=80`
 
+const local = (name) => `${import.meta.env.BASE_URL}images/${name}`
+
+// Local photos ship with the site; the rest are Unsplash links with an illustrated fallback.
 export const images = {
-  hero: u('photo-1495474472287-4d71bcdd2085', 1800),
+  hero: local('cafe-interior.webp'),
   story1: u('photo-1447933601403-0c6688de566e', 1000),
   story2: u('photo-1509042239860-f550ce710b93', 900),
-  story3: u('photo-1442512595331-e89e73853f31', 900),
-  offer: u('photo-1461023058943-07fcbe16d735', 1600),
-  roast: u('photo-1559056199-641a0ac8b55e', 900),
+  offer: local('cafe-beans-cups.webp'),
+  visit: local('cafe-interior.webp'),
 }
 
 export const navLinks = [

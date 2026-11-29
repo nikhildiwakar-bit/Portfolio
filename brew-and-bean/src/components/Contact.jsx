@@ -3,7 +3,8 @@ import { ArrowUpRight, Clock, Mail, MapPin, Phone } from 'lucide-react'
 import SectionHeading from './ui/SectionHeading'
 import Reveal from './ui/Reveal'
 import { SocialLinks } from './ui/Social'
-import { hours } from '../data/content'
+import CoffeeImage from './ui/CoffeeImage'
+import { hours, images } from '../data/content'
 
 const ADDRESS = '128 Roastery Lane, Old Town, Portland, OR 97205'
 const MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ADDRESS)}`
@@ -26,6 +27,13 @@ export default function Contact() {
     <section id="contact" className="bg-beige-300/50 py-24 sm:py-32">
       <div className="container-x">
         <SectionHeading eyebrow="Visit Us" title="Find Your Corner" text="Pull up a chair. The kettle is on and the grinder is warm." />
+        <Reveal className="mb-6">
+          <div className="relative overflow-hidden rounded-3xl">
+            <CoffeeImage src={images.visit} art="beans" alt="Inside the Brew & Bean café: warm timber counter, espresso machine and pastry display" className="aspect-[16/8] w-full sm:aspect-[21/8]" />
+            <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
+            <p className="absolute bottom-5 left-6 font-serif text-xl text-cream sm:text-3xl">Warm timber, good light, better coffee.</p>
+          </div>
+        </Reveal>
         <div className="grid gap-6 lg:grid-cols-12">
           <Reveal className="space-y-6 lg:col-span-5">
             <div className="rounded-3xl bg-cream-50 p-8 shadow-sm ring-1 ring-espresso/10">
