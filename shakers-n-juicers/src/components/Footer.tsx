@@ -7,7 +7,7 @@ export default function Footer() {
     <footer className="bg-forest-950 text-coconut/70">
       <div className="container-x grid gap-10 border-t border-white/10 py-14 md:grid-cols-[1.4fr_1fr_1fr]">
         <div>
-          <p className="font-display text-2xl font-extrabold text-coconut">{BRAND.name}</p>
+          <p className="font-display text-2xl font-semibold text-coconut">{BRAND.name}</p>
           <p className="mt-3 max-w-xs text-sm">{BRAND.tagline}. Dine-in, takeaway and home delivery in Vesu, Surat.</p>
         </div>
         <nav aria-label="Footer">
@@ -20,7 +20,7 @@ export default function Footer() {
           <p className="font-bold text-coconut">Visit</p>
           <address className="mt-3 not-italic">{BRAND.addressLines.map((l) => <span key={l} className="block">{l}</span>)}</address>
           <a href={LINKS.tel} className="mt-3 block font-semibold text-mango">{BRAND.phoneDisplay}</a>
-          {BRAND.instagramUrl && <a href={BRAND.instagramUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block hover:text-mango">Instagram</a>}
+          <a href={BRAND.instagramUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block hover:text-mango">Instagram @{BRAND.instagramHandle}</a>
         </div>
       </div>
       <div className="container-x flex items-center justify-between border-t border-white/10 py-6 text-xs">

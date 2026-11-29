@@ -4,15 +4,17 @@ export default {
   theme: {
     extend: {
       colors: {
-        orange: { DEFAULT: '#FF7A1A', 600: '#E8620A' },
-        mango: '#FFC83D',
-        melon: '#FF3D5A',
+        orange: { DEFAULT: '#F07A1F', 600: '#D4640E' },
+        mango: '#F2A516',
+        melon: '#D9304F',
         lime: { DEFAULT: '#9BDB3A', 600: '#7BBF1E' },
-        coconut: '#FFF8EC',
+        coconut: '#FBF4E8',
+        paper: '#FFFDF8',
+        ink: '#16281F',
         forest: { DEFAULT: '#0B3B2E', 800: '#0F4A3A', 900: '#072A21', 950: '#041A14' },
       },
       fontFamily: {
-        display: ['"Bricolage Grotesque"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['Fraunces', 'Georgia', 'serif'],
         sans: ['"DM Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       boxShadow: {

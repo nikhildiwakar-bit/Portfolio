@@ -1,5 +1,4 @@
-import { AnimatePresence } from 'framer-motion'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import About from './components/About'
 import Contact from './components/Contact'
@@ -7,7 +6,6 @@ import Cursor from './components/Cursor'
 import Footer from './components/Footer'
 import Gallery from './components/Gallery'
 import Hero from './components/Hero'
-import Loader from './components/Loader'
 import Marquee from './components/Marquee'
 import Menu from './components/Menu'
 import Navbar from './components/Navbar'
@@ -20,28 +18,22 @@ import { initSmoothScroll, scrollToId } from './lib/scroll'
 import { prefersReducedMotion } from './lib/utils'
 
 export default function App() {
-  const [ready, setReady] = useState(false)
-  const done = useCallback(() => setReady(true), [])
-
   useEffect(() => {
     const off = initSmoothScroll(!prefersReducedMotion() && window.matchMedia('(pointer: fine)').matches)
     return off
   }, [])
   useEffect(() => {
-    if (!ready) return
-    ScrollTrigger.refresh()
-    const h = location.hash.slice(1)
-    if (h) setTimeout(() => scrollToId(h), 300)
-  }, [ready])
+    const t = setTimeout(() => { ScrollTrigger.refresh(); const h = location.hash.slice(1); if (h) scrollToId(h) }, 600)
+    return () => clearTimeout(t)
+  }, [])
 
   return (
     <OrderProvider>
       <a href="#menu" className="sr-only-focusable fixed left-4 top-4 z-[300] rounded-full bg-mango px-4 py-2 font-bold text-forest-900">Skip to menu</a>
-      <AnimatePresence>{!ready && <Loader onDone={done} />}</AnimatePresence>
       <Cursor />
       <Navbar />
       <main>
-        <Hero ready={ready} />
+        <Hero />
         <Marquee />
         <Menu />
         <Signature />
