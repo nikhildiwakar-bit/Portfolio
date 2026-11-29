@@ -24,7 +24,7 @@ export default function OrderDrawer() {
             <motion.div className="fixed inset-0 z-[90] bg-forest-950/60 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} />
             <motion.aside role="dialog" aria-modal="true" aria-label="Your order list" className="fixed inset-y-0 right-0 z-[91] flex w-full max-w-md flex-col bg-coconut shadow-2xl" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 260, damping: 32 }}>
               <div className="flex items-center justify-between border-b border-forest-900/10 p-5">
-                <h2 className="font-display text-2xl font-extrabold">Your Order List <span className="text-orange">({count})</span></h2>
+                <h2 className="font-display text-2xl font-semibold">Your Order List <span className="text-orange">({count})</span></h2>
                 <button onClick={() => setOpen(false)} className="grid h-10 w-10 place-items-center rounded-full hover:bg-forest-900/5" aria-label="Close order list"><X size={20} /></button>
               </div>
               <div className="flex-1 overflow-y-auto p-5">

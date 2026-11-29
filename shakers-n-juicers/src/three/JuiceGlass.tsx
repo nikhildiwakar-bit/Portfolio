@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { glowDot, limeSlice, mangoSkin, peelBump, strawberrySkin } from './textures'
+import { limeSlice, mangoSkin, peelBump, strawberrySkin } from './textures'
 
 type Quality = 'high' | 'low'
 const pointer = { x: 0, y: 0 }
@@ -240,30 +240,6 @@ function Splash({ count }: { count: number }) {
   )
 }
 
-function Sparkles({ count }: { count: number }) {
-  const ref = useRef<THREE.Points>(null)
-  const tex = useMemo(() => glowDot(), [])
-  const geo = useMemo(() => {
-    const p = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) {
-      p[i * 3] = (Math.random() - 0.5) * 9
-      p[i * 3 + 1] = (Math.random() - 0.5) * 7
-      p[i * 3 + 2] = (Math.random() - 0.5) * 4 - 1
-    }
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3))
-    return g
-  }, [count])
-  useFrame((_, dt) => {
-    if (ref.current) { ref.current.rotation.y += dt * 0.03; ref.current.position.y = Math.sin(performance.now() / 4000) * 0.15 }
-  })
-  return (
-    <points ref={ref} geometry={geo}>
-      <pointsMaterial map={tex} size={0.22} transparent depthWrite={false} blending={THREE.AdditiveBlending} sizeAttenuation />
-    </points>
-  )
-}
-
 function Scene({ quality }: { quality: Quality }) {
   const group = useRef<THREE.Group>(null)
   const width = useThree((s) => s.viewport.width)
@@ -290,16 +266,15 @@ function Scene({ quality }: { quality: Quality }) {
         <group ref={group} position={[0, -0.1, 0]}>
           <Glass segments={hi ? 64 : 36} />
         </group>
-        <Splash count={hi ? 34 : 16} />
+        <Splash count={hi ? 18 : 10} />
         <Floaty position={S(-2.5, 1.6, 1.2)} speed={0.9} depth={1.4}><Orange /></Floaty>
         <Floaty position={S(2.5, 1.9, 0.8)} speed={1.1} depth={1.2}><Strawberry /></Floaty>
-        <Floaty position={S(2.7, -1.5, 1.4)} speed={0.8} depth={1.6} spin={0.25}><WatermelonSlice /></Floaty>
-        <Floaty position={S(-2.6, -1.4, 0.9)} speed={1} depth={1.3}><Mango /></Floaty>
+        <Floaty position={S(2.5, -1.05, 1.2)} speed={0.8} depth={1.6} spin={0.25}><WatermelonSlice /></Floaty>
+        <Floaty position={S(-2.4, -1.05, 0.9)} speed={1} depth={1.3}><Mango /></Floaty>
         <Floaty position={S(-1.2, 2.5, -1)} speed={1.3} depth={0.8}><IceCube s={0.42} /></Floaty>
-        {hi && <Floaty position={S(1.5, -2.3, 1.8)} speed={1.2} depth={1.8}><IceCube s={0.34} /></Floaty>}
+        {hi && <Floaty position={S(1.3, -1.9, 1.8)} speed={1.2} depth={1.8}><IceCube s={0.34} /></Floaty>}
         {hi && <Floaty position={S(-3.4, 0.2, -0.5)} speed={0.7} depth={0.9}><IceCube s={0.3} /></Floaty>}
       </group>
-      <Sparkles count={hi ? 140 : 50} />
     </>
   )
 }

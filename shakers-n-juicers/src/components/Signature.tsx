@@ -1,100 +1,75 @@
-import { useLayoutEffect, useRef } from 'react'
-import { gsap } from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
-import { img, PRODUCTS } from '../data/content'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { PRODUCTS } from '../data/content'
+import { hasWebGL, prefersReducedMotion, useMediaQuery } from '../lib/utils'
 import { scrollToId } from '../lib/scroll'
-import { Eyebrow, SplitHeading, Wave } from './Reveal'
-import { FruitArt, type FruitKind } from './FruitArt'
+import { Eyebrow, Reveal, SplitHeading } from './Reveal'
+import { FramedPhoto, Photo } from './Photo'
 
-gsap.registerPlugin(ScrollTrigger)
-const slides = PRODUCTS.filter((p) => p.featured && p.image)
-const fruitFor: FruitKind[] = ['melon', 'glass', 'lime', 'strawberry']
-const bg = ['#FF3D5A', '#B5651D', '#7BBF1E', '#FF7A1A']
+const JuiceGlass = lazy(() => import('../three/JuiceGlass'))
+const signature = PRODUCTS.filter((p) => p.featured)
 
 export default function Signature() {
   const root = useRef<HTMLElement>(null)
+  const rail = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [webgl] = useState(() => hasWebGL() && !prefersReducedMotion())
+  const mobile = useMediaQuery('(max-width: 767px)')
 
-  useLayoutEffect(() => {
-    const mm = gsap.matchMedia()
-    mm.add('(min-width: 1024px) and (prefers-reduced-motion: no-preference)', () => {
-      const s = gsap.utils.toArray<HTMLElement>('.sig-slide')
-      const glows = gsap.utils.toArray<HTMLElement>('.sig-glow')
-      gsap.set(s.slice(1), { autoAlpha: 0 })
-      gsap.set(glows.slice(1), { autoAlpha: 0 })
-      const tl = gsap.timeline({ defaults: { ease: 'power2.inOut' }, scrollTrigger: { trigger: root.current, start: 'top top', end: `+=${slides.length * 90}%`, pin: true, scrub: 0.6, anticipatePin: 1 } })
-      s.forEach((el, i) => {
-        if (i === 0) return
-        const prev = s[i - 1]
-        tl.to(prev.querySelector('.sig-text'), { y: -60, autoAlpha: 0, duration: 0.5 }, i)
-          .to(prev.querySelector('.sig-photo'), { yPercent: -18, rotate: -8, scale: 0.85, autoAlpha: 0, duration: 0.6 }, i)
-          .to(glows[i - 1], { autoAlpha: 0, duration: 0.6 }, i)
-          .to(glows[i], { autoAlpha: 1, duration: 0.6 }, i)
-          .set(prev, { autoAlpha: 0 }, i + 0.6)
-          .set(el, { autoAlpha: 1 }, i - 0.01)
-          .fromTo(el.querySelector('.sig-text'), { y: 70, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.5 }, i + 0.35)
-          .fromTo(el.querySelector('.sig-photo'), { yPercent: 22, rotate: 8, scale: 0.85, autoAlpha: 0 }, { yPercent: 0, rotate: 0, scale: 1, autoAlpha: 1, duration: 0.6 }, i + 0.25)
-      })
-      tl.fromTo('.sig-progress', { scaleX: 0 }, { scaleX: 1, ease: 'none', duration: slides.length - 1 }, 0)
-    })
-    mm.add('(max-width: 1023px)', () => {
-      gsap.utils.toArray<HTMLElement>('.sig-slide').forEach((el) => {
-        gsap.from(el.querySelectorAll('.sig-photo,.sig-text'), { y: 60, autoAlpha: 0, duration: 1, stagger: 0.15, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 80%', once: true } })
-      })
-    })
-    gsap.utils.toArray<HTMLElement>('.sig-fruit').forEach((el, i) => {
-      gsap.to(el, { yPercent: (i % 2 ? -1 : 1) * 40, rotate: i % 2 ? 40 : -40, ease: 'none', scrollTrigger: { trigger: root.current, start: 'top bottom', end: 'bottom top', scrub: true } })
-    })
-    return () => mm.revert()
+  useEffect(() => {
+    if (!root.current) return
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { rootMargin: '120px' })
+    io.observe(root.current)
+    return () => io.disconnect()
   }, [])
+  const slide = (d: number) => rail.current?.scrollBy({ left: d * 320, behavior: 'smooth' })
 
   return (
-    <section id="signature" ref={root} className="relative overflow-hidden bg-forest-950 text-coconut lg:h-screen" aria-labelledby="sig-title">
-      {/* animated gradient background, one glow per slide */}
-      <div className="absolute inset-0 bg-[linear-gradient(120deg,#041A14,#0B3B2E,#041A14)]" style={{ backgroundSize: '300% 300%', animation: 'bgshift 18s ease infinite' }} />
-      {slides.map((s, i) => (
-        <div key={s.id} className="sig-glow absolute inset-0" style={{ background: `radial-gradient(circle at 72% 50%, ${bg[i % bg.length]}55 0%, transparent 55%)` }} />
-      ))}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-        {(['orange', 'strawberry', 'lime', 'mango', 'melon'] as FruitKind[]).map((k, i) => (
-          <div key={k} className="sig-fruit absolute opacity-70" style={{ left: `${[6, 88, 44, 93, 2][i]}%`, top: `${[12, 18, 88, 70, 76][i]}%` }}>
-            <FruitArt kind={k} size={[70, 90, 60, 80, 100][i]} className="float" style={{ ['--d' as string]: `${5 + i}s` }} />
+    <section id="signature" ref={root} className="relative overflow-hidden bg-forest py-20 text-coconut sm:py-28" aria-labelledby="sig-title">
+      <div className="container-x">
+        <div className="grid items-center gap-8 lg:grid-cols-2">
+          <div>
+            <Reveal><Eyebrow dark>Signature drinks</Eyebrow></Reveal>
+            <SplitHeading id="sig-title" text="Made *Fresh.* Served with Love." accent="italic text-mango" className="mt-4 text-4xl font-semibold leading-[1.05] sm:text-6xl" />
+            <Reveal delay={0.1}><p className="mt-6 max-w-md text-lg leading-relaxed text-coconut/75">From a carved watermelon bowl to a coconut topped with dry fruits — these are the ones people order again and again.</p></Reveal>
+            <Reveal delay={0.2} className="mt-8 flex flex-wrap gap-3">
+              <button onClick={() => scrollToId('menu')} className="btn btn-primary">See the full menu</button>
+              <button onClick={() => scrollToId('location')} className="btn btn-glass">Find the shop</button>
+            </Reveal>
           </div>
-        ))}
-      </div>
+          <div className="relative h-[380px] sm:h-[460px]" data-cursor="">
+            <div className="absolute inset-x-[10%] top-[8%] h-[84%] rounded-full bg-[radial-gradient(circle,rgba(242,165,22,.28),rgba(242,165,22,0)_65%)]" />
+            {webgl ? (
+              <Suspense fallback={null}><JuiceGlass quality={mobile ? 'low' : 'high'} active={visible} /></Suspense>
+            ) : (
+              <div className="grid h-full place-items-center"><div className="print w-48 -rotate-3"><Photo name="watermelon-juice" alt="Watermelon juice in a glass mug" /></div></div>
+            )}
+            <p className="absolute -bottom-5 left-0 right-0 hidden text-center md:block text-[11px] uppercase tracking-[.22em] text-coconut/40">Move your mouse over the glass</p>
+          </div>
+        </div>
 
-      <div className="container-x relative z-10 pt-24 lg:absolute lg:inset-x-0 lg:top-20 lg:pt-0">
-        <Eyebrow dark>Signature drinks</Eyebrow>
-        <SplitHeading id="sig-title" as="h2" text="Made *Fresh.* Served with Love." className="mt-4 text-4xl font-extrabold leading-[1.02] sm:text-6xl" />
-      </div>
-
-      <div className="relative lg:h-full">
-        {slides.map((p, i) => (
-          <div key={p.id} className="sig-slide container-x relative grid items-center gap-8 py-14 lg:absolute lg:inset-0 lg:grid-cols-2 lg:gap-16 lg:py-0 lg:pt-28">
-            <div className="sig-text order-2 lg:order-1">
-              <p className="font-display text-7xl font-extrabold text-white/10 sm:text-8xl">0{i + 1}</p>
-              <h3 className="-mt-4 font-display text-4xl font-extrabold leading-tight sm:text-5xl">{p.name}</h3>
-              <p className="mt-4 max-w-md text-lg leading-relaxed text-coconut/75">{p.blurb}</p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <button onClick={() => scrollToId('menu')} className="btn btn-primary">Order from the menu</button>
-                <button onClick={() => scrollToId('location')} className="btn btn-glass">Find the shop</button>
-              </div>
-            </div>
-            <div className="order-1 grid place-items-center lg:order-2">
-              <div className="sig-photo relative" style={{ perspective: 900 }}>
-                <div className="absolute -inset-6 rounded-[50%] opacity-60 blur-3xl" style={{ background: p.accent }} />
-                <div className="relative w-[240px] overflow-hidden rounded-t-[140px] rounded-b-[36px] border-4 border-white/15 shadow-[0_50px_80px_-30px_rgba(0,0,0,.8)] sm:w-[290px] lg:w-[330px]" style={{ aspectRatio: '4/5', transform: 'rotateY(-8deg) rotateX(3deg)' }}>
-                  <img src={img(p.image!)} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
-                  <svg className="wave-a absolute bottom-0 left-0 h-10 w-[200%]" viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden><path d="M0 10Q12 0 25 10T50 10T75 10T100 10T125 10T150 10T175 10T200 10V20H0Z" fill={p.accent} opacity=".85" /></svg>
+        <div className="mt-14 flex items-end justify-between">
+          <h3 className="font-display text-2xl font-semibold">Customer favourites</h3>
+          <div className="hidden gap-2 sm:flex">
+            <button onClick={() => slide(-1)} className="btn-glass grid h-11 w-11 place-items-center rounded-full" aria-label="Scroll left"><ChevronLeft size={18} /></button>
+            <button onClick={() => slide(1)} className="btn-glass grid h-11 w-11 place-items-center rounded-full" aria-label="Scroll right"><ChevronRight size={18} /></button>
+          </div>
+        </div>
+        <div ref={rail} className="no-scrollbar -mx-5 mt-6 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
+          {signature.map((p, i) => (
+            <Reveal key={p.id} delay={i * 0.08} className="w-[260px] shrink-0 snap-start sm:w-[300px]">
+              <article className="overflow-hidden rounded-[20px] bg-forest-800 ring-1 ring-white/10">
+                <FramedPhoto name={p.photo} alt={p.name} ratio="4/5" />
+                <div className="p-5">
+                  <p className="text-[11px] font-bold uppercase tracking-[.18em] text-mango">0{i + 1}</p>
+                  <h4 className="mt-1 font-display text-xl font-semibold leading-snug">{p.name}</h4>
+                  <p className="mt-2 text-sm leading-relaxed text-coconut/65">{p.blurb}</p>
                 </div>
-                <FruitArt kind={fruitFor[i % fruitFor.length]} size={84} className="float absolute -right-6 -top-4 drop-shadow-xl" />
-                <FruitArt kind="drop" size={38} className="float absolute -left-6 bottom-16" style={{ ['--d' as string]: '4s' }} />
-              </div>
-            </div>
-          </div>
-        ))}
+              </article>
+            </Reveal>
+          ))}
+        </div>
       </div>
-      <div className="absolute bottom-6 left-1/2 hidden h-1 w-56 -translate-x-1/2 overflow-hidden rounded bg-white/15 lg:block" aria-hidden><div className="sig-progress h-full origin-left bg-gradient-to-r from-mango to-melon" /></div>
-      <Wave fill="#FFF8EC" className="lg:hidden" />
     </section>
   )
 }
