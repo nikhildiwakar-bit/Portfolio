@@ -13,7 +13,7 @@ export default function Toast() {
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12 }}
-            className="pointer-events-auto flex max-w-md items-center gap-3 rounded-full bg-ink px-5 py-3.5 text-sm text-cream shadow-2xl ring-1 ring-cream/10"
+            className="pointer-events-auto flex max-w-md items-center gap-3 rounded-md bg-ink px-5 py-3.5 text-sm text-cream shadow-2xl ring-1 ring-cream/10"
           >
             {toast.tone === 'error' ? <AlertCircle className="h-5 w-5 shrink-0 text-red-400" /> : <CheckCircle2 className="h-5 w-5 shrink-0 text-caramel" />}
             {toast.message}
