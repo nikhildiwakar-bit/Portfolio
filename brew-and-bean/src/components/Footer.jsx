@@ -21,14 +21,14 @@ function Newsletter() {
     setError('')
     setDone(true)
     setEmail('')
-    notify('Welcome to the Brew & Bean list — check your inbox soon.')
+    notify('You’re on the list. Thanks for signing up.')
   }
 
   if (done) {
     return (
-      <div className="rounded-2xl border border-caramel/30 bg-caramel/10 p-5 text-sm text-cream/90" role="status">
-        <p className="font-serif text-lg text-caramel-400">You’re on the list ☕</p>
-        <p className="mt-1">Thanks for subscribing. Expect roasting notes and early offers.</p>
+      <div className="rounded-md border border-caramel/30 bg-caramel/10 p-5 text-sm text-cream/90" role="status">
+        <p className="font-serif text-lg text-caramel-400">You’re on the list</p>
+        <p className="mt-1">We’ll only write when there’s something worth saying.</p>
         <button type="button" onClick={() => setDone(false)} className="mt-3 text-xs underline underline-offset-2 hover:text-caramel">Use another email</button>
       </div>
     )
@@ -37,7 +37,7 @@ function Newsletter() {
   return (
     <form onSubmit={submit} noValidate>
       <label htmlFor="newsletter" className="sr-only">Email address</label>
-      <div className={`flex items-center rounded-full border bg-cream/5 p-1.5 transition-colors focus-within:border-caramel ${error ? 'border-red-400' : 'border-cream/20'}`}>
+      <div className={`flex items-center rounded-sm border bg-cream/5 p-1.5 transition-colors focus-within:border-caramel ${error ? 'border-red-400' : 'border-cream/20'}`}>
         <input
           id="newsletter"
           type="email"
@@ -49,7 +49,7 @@ function Newsletter() {
           aria-describedby={error ? 'newsletter-error' : undefined}
           className="min-w-0 flex-1 bg-transparent px-4 text-sm text-cream outline-none placeholder:text-cream/40"
         />
-        <button type="submit" aria-label="Subscribe" className="group flex h-11 shrink-0 items-center gap-2 rounded-full bg-caramel px-5 text-sm font-medium text-ink transition hover:bg-caramel-400 active:scale-95">
+        <button type="submit" aria-label="Subscribe" className="group flex h-11 shrink-0 items-center gap-2 rounded-sm bg-caramel px-5 text-xs font-medium uppercase tracking-[0.14em] text-ink transition hover:bg-caramel-400 active:scale-95">
           Subscribe <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
         </button>
       </div>
@@ -64,7 +64,7 @@ export default function Footer() {
       <div className="container-x grid grid-cols-1 gap-12 pb-14 md:grid-cols-12">
         <div className="md:col-span-5">
           <Logo />
-          <p className="mt-5 max-w-sm text-sm leading-relaxed text-cream/60">Small-batch specialty coffee, roasted fresh and poured with care. A better day begins here.</p>
+          <p className="mt-5 max-w-sm text-sm leading-relaxed text-cream/60">Roasters and coffee bar in Indiranagar, Bengaluru.<br />14, 12th Main Road, Bengaluru 560038</p>
           <div className="mt-7"><SocialLinks /></div>
         </div>
         <nav aria-label="Footer" className="md:col-span-3">
@@ -74,8 +74,8 @@ export default function Footer() {
           </ul>
         </nav>
         <div className="md:col-span-4">
-          <h3 className="font-serif text-lg">Join the newsletter</h3>
-          <p className="mb-5 mt-3 text-sm text-cream/60">Roasting notes, new arrivals and a little something on your birthday.</p>
+          <h3 className="font-serif text-lg">Occasional email</h3>
+          <p className="mb-5 mt-3 text-sm text-cream/60">New roasts and the odd offer. Never more than twice a month.</p>
           <Newsletter />
         </div>
       </div>

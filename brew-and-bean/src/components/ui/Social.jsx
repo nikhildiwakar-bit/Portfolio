@@ -42,7 +42,7 @@ export function SocialLinks({ className = '' }) {
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Brew & Bean on ${s.label}`}
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-current/25 transition-all duration-300 hover:-translate-y-0.5 hover:border-caramel hover:bg-caramel hover:text-ink"
+            className="flex h-11 w-11 items-center justify-center rounded-sm border border-current/25 transition-colors duration-300 hover:border-caramel hover:bg-caramel hover:text-ink"
           >
             <SocialIcon id={s.id} />
           </a>
