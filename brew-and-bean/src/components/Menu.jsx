@@ -68,7 +68,7 @@ export default function Menu() {
             </motion.div>
           </AnimatePresence>
         </div>
-        <p className="mt-8 text-center text-xs text-espresso/50">Oat, almond and soy milk available for +$0.60. Ask about our seasonal specials.</p>
+        <p className="mt-8 text-center text-xs text-espresso/50">Oat, almond and soy milk available for +₹50. Ask about our seasonal specials.</p>
       </div>
     </section>
   )

@@ -29,7 +29,7 @@ export default function Contact() {
         <SectionHeading eyebrow="Visit Us" title="Find Your Corner" text="Pull up a chair. The kettle is on and the grinder is warm." />
         <Reveal className="mb-6">
           <div className="relative overflow-hidden rounded-3xl">
-            <CoffeeImage src={images.visit} art="beans" alt="Inside the Brew & Bean café: warm timber counter, espresso machine and pastry display" className="aspect-[16/8] w-full sm:aspect-[21/8]" />
+            <CoffeeImage src={images.visit} art="beans" alt="Inside the Brew & Bean café: warm timber counter, espresso machine and pastry display" scrollZoom className="aspect-[16/8] w-full sm:aspect-[21/8]" />
             <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
             <p className="absolute bottom-5 left-6 font-serif text-xl text-cream sm:text-3xl">Warm timber, good light, better coffee.</p>
           </div>

@@ -4,12 +4,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        espresso: { DEFAULT: '#2a1a12', 900: '#1a0f0a', 800: '#2a1a12', 700: '#3d271b', 600: '#54372a' },
-        cream: { DEFAULT: '#f7f0e4', 50: '#fbf8f2', 100: '#f7f0e4', 200: '#efe4d0' },
-        beige: { DEFAULT: '#d9c7a8', 300: '#e4d6bc', 400: '#d9c7a8', 500: '#c3ad88' },
-        caramel: { DEFAULT: '#c68a4a', 400: '#d9a066', 500: '#c68a4a', 600: '#a96f35' },
+        espresso: { DEFAULT: '#2B1710', 900: '#160D09', 800: '#2B1710', 700: '#3f2619', 600: '#573627' },
+        cream: { DEFAULT: '#F5EBDD', 50: '#faf4ea', 100: '#F5EBDD', 200: '#ecdcc4' },
+        beige: { DEFAULT: '#D9C3A5', 300: '#e6d6bd', 400: '#D9C3A5', 500: '#c3ad88' },
+        caramel: { DEFAULT: '#B87945', 400: '#cf9560', 500: '#B87945', 600: '#96602f' },
         olive: { DEFAULT: '#6b705c', 400: '#8a8f76', 500: '#6b705c', 600: '#555a47' },
-        ink: '#0e0a08',
+        ink: '#160D09',
       },
       fontFamily: {
         serif: ['"Playfair Display"', 'Georgia', 'serif'],

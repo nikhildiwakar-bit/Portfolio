@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react'
-import { PROMO } from '../data/content'
+import { DELIVERY, PROMO } from '../data/content'
 
 const CartContext = createContext(null)
-const KEY = 'brew-and-bean-cart'
+const KEY = 'brew-and-bean-cart-inr'
 
 const load = () => {
   try {
@@ -20,8 +20,8 @@ function reducer(state, a) {
       const found = state.items.find((i) => i.id === a.product.id)
       const { id, name, price, art, img } = a.product
       const items = found
-        ? state.items.map((i) => (i.id === id ? { ...i, qty: i.qty + 1 } : i))
-        : [...state.items, { id, name, price, art, img, qty: 1 }]
+        ? state.items.map((i) => (i.id === id ? { ...i, qty: i.qty + (a.qty || 1) } : i))
+        : [...state.items, { id, name, price, art, img, qty: a.qty || 1 }]
       return { ...state, items }
     }
     case 'qty':
@@ -44,6 +44,7 @@ export function CartProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, undefined, load)
   const [open, setOpen] = useState(false)
   const [toast, setToast] = useState(null)
+  const [checkoutOpen, setCheckoutOpen] = useState(false)
 
   useEffect(() => {
     try {
@@ -64,21 +65,27 @@ export function CartProvider({ children }) {
   const value = useMemo(() => {
     const count = state.items.reduce((n, i) => n + i.qty, 0)
     const subtotal = state.items.reduce((n, i) => n + i.qty * i.price, 0)
-    const discount = state.promo ? +(subtotal * (PROMO.percent / 100)).toFixed(2) : 0
+    const discount = state.promo ? Math.round(subtotal * (PROMO.percent / 100)) : 0
+    const afterDiscount = subtotal - discount
+    const delivery = count === 0 || afterDiscount >= DELIVERY.freeAbove ? 0 : DELIVERY.fee
     return {
       items: state.items,
       promo: state.promo,
       count,
       subtotal,
       discount,
-      total: subtotal - discount,
+      delivery,
+      total: afterDiscount + delivery,
+      toFreeDelivery: Math.max(0, DELIVERY.freeAbove - afterDiscount),
       open,
       setOpen,
+      checkoutOpen,
+      setCheckoutOpen,
       toast,
       notify,
-      add: (product) => {
-        dispatch({ type: 'add', product })
-        notify(`${product.name} added to your cart`)
+      add: (product, qty = 1) => {
+        dispatch({ type: 'add', product, qty })
+        notify(`${qty > 1 ? `${qty} × ` : ''}${product.name} added to your cart`)
       },
       changeQty: (id, delta) => dispatch({ type: 'qty', id, delta }),
       removeItem: (id) => dispatch({ type: 'drop', id }),
@@ -86,7 +93,7 @@ export function CartProvider({ children }) {
       clearPromo: () => dispatch({ type: 'promo', value: false }),
       clear: () => dispatch({ type: 'clear' }),
     }
-  }, [state, open, toast, notify])
+  }, [state, open, checkoutOpen, toast, notify])
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
@@ -97,4 +104,5 @@ export const useCart = () => {
   return ctx
 }
 
-export const money = (n) => `$${n.toFixed(2)}`
+// Indian digit grouping, e.g. ₹1,299
+export const money = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`

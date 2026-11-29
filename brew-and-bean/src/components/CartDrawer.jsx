@@ -8,7 +8,7 @@ import Button from './ui/Button'
 
 export default function CartDrawer() {
   const cart = useCart()
-  const { open, setOpen, items, count, subtotal, discount, total, promo } = cart
+  const { open, setOpen, items, count, subtotal, discount, delivery, total, promo, toFreeDelivery } = cart
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState('')
 
@@ -35,9 +35,8 @@ export default function CartDrawer() {
   }
 
   const checkout = () => {
-    cart.clear()
     setOpen(false)
-    cart.notify('Order placed! This is a demo — no payment was taken.')
+    cart.setCheckoutOpen(true)
   }
 
   return (
@@ -77,6 +76,12 @@ export default function CartDrawer() {
               </div>
             ) : (
               <>
+                <div className="border-b border-espresso/10 bg-cream px-6 py-3 text-xs text-espresso/70">
+                  {toFreeDelivery > 0 ? <>Add <strong>{money(toFreeDelivery)}</strong> more for free delivery</> : <>🎉 You’ve unlocked free delivery</>}
+                  <div className="mt-2 h-1 overflow-hidden rounded-full bg-espresso/10">
+                    <motion.div animate={{ width: `${Math.min(100, ((subtotal - discount) / 499) * 100)}%` }} className="h-full rounded-full bg-caramel" />
+                  </div>
+                </div>
                 <ul className="flex-1 divide-y divide-espresso/10 overflow-y-auto px-6">
                   <AnimatePresence initial={false}>
                     {items.map((i) => (
@@ -130,6 +135,7 @@ export default function CartDrawer() {
                   <dl className="space-y-1.5 text-sm">
                     <div className="flex justify-between text-espresso/70"><dt>Subtotal</dt><dd className="tabular-nums">{money(subtotal)}</dd></div>
                     {discount > 0 && <div className="flex justify-between text-olive-600"><dt>Discount</dt><dd className="tabular-nums">−{money(discount)}</dd></div>}
+                    <div className="flex justify-between text-espresso/70"><dt>Delivery</dt><dd className="tabular-nums">{delivery ? money(delivery) : 'Free'}</dd></div>
                     <div className="flex justify-between pt-2 font-serif text-xl"><dt>Total</dt><dd className="tabular-nums">{money(total)}</dd></div>
                   </dl>
                   <Button variant="dark" className="w-full" onClick={checkout}>Checkout</Button>

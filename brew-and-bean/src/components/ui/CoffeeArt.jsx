@@ -7,6 +7,8 @@ const BG = {
   cold: ['#3d3a2c', '#14120c'],
   beans: ['#3d271b', '#120a06'],
   hero: ['#4a2e1d', '#0e0806'],
+  mocha: ['#4a281a', '#150a06'],
+  signature: ['#5a3a1c', '#150b05'],
 }
 
 const Bean = ({ x, y, r = 0, s = 1, fill = '#2b1710' }) => (
@@ -24,8 +26,8 @@ const Bean = ({ x, y, r = 0, s = 1, fill = '#2b1710' }) => (
 export default function CoffeeArt({ variant = 'espresso', className = '' }) {
   const id = useId().replace(/:/g, '')
   const [c1, c2] = BG[variant] || BG.espresso
-  const hot = ['espresso', 'cappuccino', 'latte', 'hero'].includes(variant)
-  const liquid = { espresso: ['#6b3a1c', '#241006'], cappuccino: ['#d8b58c', '#8a5a34'], latte: ['#d9a46a', '#8f5a2c'], hero: ['#d8b58c', '#8a5a34'] }[variant]
+  const hot = ['espresso', 'cappuccino', 'latte', 'hero', 'mocha', 'signature'].includes(variant)
+  const liquid = { espresso: ['#6b3a1c', '#241006'], cappuccino: ['#d8b58c', '#8a5a34'], latte: ['#d9a46a', '#8f5a2c'], hero: ['#d8b58c', '#8a5a34'], mocha: ['#6a3a22', '#2a140a'], signature: ['#e0a550', '#8f5a1c'] }[variant]
 
   return (
     <svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
