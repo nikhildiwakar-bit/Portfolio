@@ -19,21 +19,6 @@ export const navLinks = [
   { label: 'Contact', href: '#contact' },
 ]
 
-export const products = [
-  { id: 'espresso', name: 'Signature Espresso', price: 3.5, tag: 'Bold · Chocolatey', art: 'espresso',
-    img: u('photo-1510707577719-ae7c14805e3a', 800),
-    description: 'A velvety double shot with dark cocoa, toasted hazelnut and a lingering caramel finish.' },
-  { id: 'cappuccino', name: 'Classic Cappuccino', price: 4.75, tag: 'Silky · Balanced', art: 'cappuccino',
-    img: u('photo-1572442388796-11668a67e53d', 800),
-    description: 'Equal parts espresso, steamed milk and cloud-like microfoam, dusted with Madagascan cocoa.' },
-  { id: 'caramel-latte', name: 'Caramel Latte', price: 5.25, tag: 'Sweet · Creamy', art: 'latte',
-    img: u('photo-1461023058943-07fcbe16d735', 800),
-    description: 'House-made salted caramel folded into smooth espresso and silky steamed milk.' },
-  { id: 'cold-brew', name: 'Slow Cold Brew', price: 4.95, tag: 'Smooth · Refreshing', art: 'cold',
-    img: u('photo-1517701604599-bb29b565090c', 800),
-    description: 'Steeped for 18 hours and served over crystal ice — low acidity, naturally sweet.' },
-]
-
 export const experience = [
   { icon: 'Flame', title: 'Freshly Roasted Beans', text: 'Roasted in small batches every morning, so every cup tastes the way the farmer intended.' },
   { icon: 'Coffee', title: 'Handcrafted Coffee', text: 'Our baristas dial in every shot by hand — no shortcuts, no automation, just craft.' },
@@ -44,31 +29,31 @@ export const experience = [
 export const menu = [
   { id: 'espresso', title: 'Espresso', note: 'Pulled on a 9-bar lever machine',
     items: [
-      { name: 'Espresso', desc: 'Single or double shot of our house blend', price: 3.0 },
-      { name: 'Ristretto', desc: 'Short, sweet and concentrated', price: 3.25 },
-      { name: 'Macchiato', desc: 'Espresso marked with velvet milk foam', price: 3.75 },
-      { name: 'Cortado', desc: 'Equal parts espresso and warm milk', price: 4.0 },
+      { name: 'Espresso', desc: 'Single or double shot of our house blend', price: 149 },
+      { name: 'Ristretto', desc: 'Short, sweet and concentrated', price: 159 },
+      { name: 'Macchiato', desc: 'Espresso marked with velvet milk foam', price: 169 },
+      { name: 'Cortado', desc: 'Equal parts espresso and warm milk', price: 179 },
     ] },
   { id: 'hot', title: 'Hot Coffee', note: 'Served in hand-glazed ceramics',
     items: [
-      { name: 'Cappuccino', desc: 'Espresso, steamed milk, deep microfoam', price: 4.75 },
-      { name: 'Flat White', desc: 'Double ristretto with silky textured milk', price: 4.75 },
-      { name: 'Caramel Latte', desc: 'Salted caramel, espresso, steamed milk', price: 5.25 },
-      { name: 'Pour Over', desc: 'Single-origin, brewed to order', price: 5.5 },
+      { name: 'Cappuccino', desc: 'Espresso, steamed milk, deep microfoam', price: 179 },
+      { name: 'Flat White', desc: 'Double ristretto with silky textured milk', price: 189 },
+      { name: 'Caramel Latte', desc: 'Salted caramel, espresso, steamed milk', price: 229 },
+      { name: 'Pour Over', desc: 'Single-origin, brewed to order', price: 259 },
     ] },
   { id: 'iced', title: 'Iced Coffee', note: 'Over hand-cut ice',
     items: [
-      { name: 'Slow Cold Brew', desc: '18-hour steep, low acidity', price: 4.95 },
-      { name: 'Iced Vanilla Latte', desc: 'Madagascan vanilla, espresso, cold milk', price: 5.25 },
-      { name: 'Espresso Tonic', desc: 'Double shot over tonic and orange peel', price: 5.5 },
-      { name: 'Nitro Cold Brew', desc: 'Cascading, creamy and unsweetened', price: 5.75 },
+      { name: 'Slow Cold Brew', desc: '18-hour steep, low acidity', price: 219 },
+      { name: 'Iced Vanilla Latte', desc: 'Madagascan vanilla, espresso, cold milk', price: 239 },
+      { name: 'Espresso Tonic', desc: 'Double shot over tonic and orange peel', price: 249 },
+      { name: 'Nitro Cold Brew', desc: 'Cascading, creamy and unsweetened', price: 269 },
     ] },
   { id: 'specialty', title: 'Specialties', note: 'Seasonal and signature creations',
     items: [
-      { name: 'Honey Lavender Latte', desc: 'Wildflower honey and dried lavender', price: 5.95 },
-      { name: 'Spanish Latte', desc: 'Sweetened condensed milk, double espresso', price: 5.75 },
-      { name: 'Affogato', desc: 'Vanilla gelato drowned in hot espresso', price: 6.25 },
-      { name: 'Maple Cinnamon Oat', desc: 'Oat milk, maple, cinnamon, espresso', price: 5.95 },
+      { name: 'Honey Lavender Latte', desc: 'Wildflower honey and dried lavender', price: 269 },
+      { name: 'Spanish Latte', desc: 'Sweetened condensed milk, double espresso', price: 259 },
+      { name: 'Affogato', desc: 'Vanilla gelato drowned in hot espresso', price: 279 },
+      { name: 'Maple Cinnamon Oat', desc: 'Oat milk, maple, cinnamon, espresso', price: 269 },
     ] },
 ]
 
@@ -88,3 +73,4 @@ export const hours = [
 ]
 
 export const PROMO = { code: 'BEAN20', percent: 20 }
+export const DELIVERY = { freeAbove: 499, fee: 49 }

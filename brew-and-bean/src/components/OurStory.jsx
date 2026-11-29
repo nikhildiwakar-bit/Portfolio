@@ -9,7 +9,7 @@ export default function OurStory() {
       <div className="container-x grid items-center gap-16 lg:grid-cols-12">
         <div className="relative lg:col-span-6">
           <Reveal>
-            <CoffeeImage src={images.story1} art="beans" alt="Freshly roasted coffee beans" className="aspect-[4/5] w-[78%] rounded-t-[999px] rounded-b-3xl shadow-2xl shadow-espresso/30" />
+            <CoffeeImage src={images.story1} art="beans" alt="Freshly roasted coffee beans" scrollZoom className="aspect-[4/5] w-[78%] rounded-t-[999px] rounded-b-3xl shadow-2xl shadow-espresso/30" />
           </Reveal>
           <Reveal delay={0.2} className="absolute -bottom-8 right-0 w-[52%]">
             <CoffeeImage src={images.story2} art="cappuccino" alt="Barista pouring a latte" className="aspect-square rounded-3xl border-[6px] border-beige-300 shadow-2xl shadow-espresso/30" />
