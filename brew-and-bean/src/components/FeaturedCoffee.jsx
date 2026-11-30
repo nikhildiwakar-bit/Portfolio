@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Plus } from 'lucide-react'
-import VegMark from './ui/VegMark'
 import SectionHeading from './ui/SectionHeading'
 import CoffeeImage from './ui/CoffeeImage'
 import TiltCard from './ui/TiltCard'
@@ -31,18 +30,16 @@ function ProductCard({ product, onOpen }) {
     >
       <TiltCard className="group h-full" max={4}>
         <article className="flex h-full flex-col overflow-hidden rounded-md border border-cream/10 bg-espresso-800 transition-colors duration-500 [transform-style:preserve-3d] hover:border-caramel/50">
-          <button type="button" onClick={onOpen} aria-label={`View details for ${product.name}`} className="relative block aspect-[16/10] w-full overflow-hidden">
-            <CoffeeImage src={product.img} art={product.art} position={product.pos} alt="" className="h-full w-full" imgClassName="transition-transform duration-[1400ms] ease-out group-hover:scale-110" />
-            <div className="absolute inset-0 bg-gradient-to-t from-espresso-800 via-espresso-800/20 to-transparent" />
+          <button type="button" onClick={onOpen} aria-label={`View details for ${product.name}`} className="relative block aspect-[4/5] w-full overflow-hidden">
+            <CoffeeImage src={product.img} art={product.art} alt={product.name} className="h-full w-full" imgClassName="transition-transform duration-[1400ms] ease-out group-hover:scale-105" />
           </button>
           <div className="flex flex-1 flex-col p-5">
-            <div className="flex items-start justify-between gap-3">
-              <h3 className="flex items-center gap-2 font-serif text-xl leading-tight text-cream"><VegMark />{product.name}</h3>
-              <span className="text-lg text-caramel-400 tabular-nums">{money(product.price)}</span>
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="font-serif text-xl leading-tight text-cream">{product.name}</h3>
+              <span className="text-sm text-caramel-400 tabular-nums">{money(product.price)}</span>
             </div>
-            <p className="mt-2 text-xs uppercase tracking-[0.16em] text-cream/45">{product.roast} roast · {product.size}</p>
-            <p className="mt-3 flex-1 text-sm leading-relaxed text-cream/70">{product.description}</p>
-            <p className="mt-3 text-xs text-cream/50">Tastes of {product.taste.join(', ').toLowerCase()}</p>
+            <p className="mt-1 text-xs uppercase tracking-[0.18em] text-cream/40">{product.tag}</p>
+            <p className="mt-3 flex-1 text-sm leading-relaxed text-cream/65">{product.description}</p>
             <div className="mt-5 flex items-center gap-4">
               <button
                 type="button"

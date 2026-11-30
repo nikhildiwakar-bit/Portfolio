@@ -18,9 +18,9 @@ export default function Experience() {
   return (
     <section ref={ref} className="relative isolate overflow-hidden bg-ink py-24 text-cream sm:py-32" aria-label="Inside the café">
       <motion.div style={reduced ? undefined : { y: bgY }} className="absolute inset-x-0 -top-[10%] -z-20 h-[120%]">
-        <CoffeeImage src={images.beans} art="beans" alt="" scrollZoom className="h-full w-full" position="50% 30%" />
+        <CoffeeImage src={images.interior} art="beans" alt="" scrollZoom className="h-full w-full" imgClassName="object-[50%_35%]" />
       </motion.div>
-      <div className="absolute inset-0 -z-10 bg-ink/75" />
+      <div className="absolute inset-0 -z-10 bg-ink/80" />
       <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink via-transparent to-ink" />
 
       <div className="container-x relative">

@@ -86,7 +86,7 @@ export default function CartDrawer() {
                   <AnimatePresence initial={false}>
                     {items.map((i) => (
                       <motion.li key={i.id} layout exit={{ opacity: 0, height: 0 }} className="flex gap-4 overflow-hidden py-5">
-                        <CoffeeImage src={i.img} art={i.art} position={i.pos} alt="" className="h-20 w-20 shrink-0 rounded-md" />
+                        <CoffeeImage src={i.img} art={i.art} alt={i.name} className="h-20 w-20 shrink-0 rounded-xl" />
                         <div className="flex flex-1 flex-col justify-between">
                           <div className="flex items-start justify-between gap-2">
                             <p className="font-serif text-lg leading-tight">{i.name}</p>

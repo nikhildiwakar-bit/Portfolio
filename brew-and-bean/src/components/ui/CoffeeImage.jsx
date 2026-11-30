@@ -7,7 +7,7 @@ import { usePrefersReducedMotion } from '../../hooks/useMedia'
  * Photo with an illustrated placeholder underneath; the photo fades in once loaded and is dropped if it fails.
  * `scrollZoom` slowly zooms the image while it crosses the viewport.
  */
-export default function CoffeeImage({ src, alt, art = 'espresso', className = '', imgClassName = '', eager = false, scrollZoom = false, position }) {
+export default function CoffeeImage({ src, alt, art = 'espresso', className = '', imgClassName = '', eager = false, scrollZoom = false }) {
   const [state, setState] = useState('loading')
   const root = useRef(null)
   const reduced = usePrefersReducedMotion()
@@ -25,7 +25,6 @@ export default function CoffeeImage({ src, alt, art = 'espresso', className = ''
             alt={alt}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
-            style={position ? { objectPosition: position } : undefined}
             onLoad={() => setState('ready')}
             onError={() => setState('error')}
             className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${state === 'ready' ? 'opacity-100' : 'opacity-0'} ${imgClassName}`}
