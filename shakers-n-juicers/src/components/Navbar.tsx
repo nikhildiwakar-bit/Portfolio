@@ -29,7 +29,7 @@ export default function Navbar() {
       <nav className="container-x flex h-[72px] items-center justify-between" aria-label="Main">
         <a href="#home" onClick={(e) => { e.preventDefault(); go('home') }} className="leading-none" aria-label={`${BRAND.name} – home`}>
           <span className="block font-display text-[1.45rem] font-bold tracking-tight text-forest">Shakers <i className="font-medium text-melon">’n’</i> Juicers</span>
-          <span className="mt-1 hidden text-[10px] font-bold uppercase tracking-[.24em] text-ink/50 sm:block">Juice &amp; Shakes · Vesu, Surat</span>
+          <span className="mt-1 hidden text-[10px] font-bold uppercase tracking-[.24em] text-ink/50 sm:block">Juice · Shakes · Vibes · Surat</span>
         </a>
 
         <ul className="hidden items-center gap-1 lg:flex">

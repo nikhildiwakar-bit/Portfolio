@@ -5,6 +5,7 @@ import Contact from './components/Contact'
 import Cursor from './components/Cursor'
 import Footer from './components/Footer'
 import Gallery from './components/Gallery'
+import HowToOrder from './components/HowToOrder'
 import Hero from './components/Hero'
 import Marquee from './components/Marquee'
 import Menu from './components/Menu'
@@ -36,6 +37,7 @@ export default function App() {
         <Hero />
         <Marquee />
         <Menu />
+        <HowToOrder />
         <Signature />
         <About />
         <Gallery />

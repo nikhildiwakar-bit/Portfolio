@@ -8,7 +8,7 @@ html.lenis, html.lenis body { height: auto; }
 .lenis.lenis-stopped { overflow: hidden; }
 
 body { @apply bg-coconut font-sans text-ink antialiased; overflow-x: hidden; }
-h1,h2,h3,h4 { @apply font-display; font-variation-settings: 'opsz' 96; letter-spacing: -0.015em; }
+h1,h2,h3,h4 { @apply font-display; letter-spacing: -0.005em; }
 ::selection { background: #D9304F; color: #fff; }
 :focus-visible { outline: 3px solid #F2A516; outline-offset: 3px; border-radius: 8px; }
 
@@ -37,3 +37,13 @@ h1,h2,h3,h4 { @apply font-display; font-variation-settings: 'opsz' 96; letter-sp
 @media (pointer: coarse) { .cursor-dot, .cursor-ring { display: none; } }
 @media (prefers-reduced-motion: reduce) { .marquee-track { animation: none !important; } }
 .sr-only-focusable:not(:focus) { @apply sr-only; }
+
+@keyframes drift { 0%,100% { transform: scale(1) translate3d(0,0,0); } 50% { transform: scale(1.045) translate3d(-1%, -1%, 0); } }
+.scene-drift { animation: drift 14s ease-in-out infinite; }
+@keyframes rise { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: .85; } 100% { transform: translateY(-260px) scale(1.1); opacity: 0; } }
+.bubble { animation: rise 6s ease-in infinite; }
+@keyframes glint { 0%,70%,100% { opacity: 0; } 82% { opacity: 1; } }
+.glint { animation: glint 6s ease-in-out infinite; }
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.bob { animation: bob 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .scene-drift, .bubble, .glint, .bob { animation: none !important; } }

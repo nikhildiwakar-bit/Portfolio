@@ -76,8 +76,8 @@
   1020
  ],
  "storefront": [
-  930,
-  698
+  1146,
+  758
  ],
  "layered-rainbow-shake": [
   448,
@@ -126,5 +126,13 @@
  "choco-drizzle-shake": [
   528,
   696
+ ],
+ "juice-scene": [
+  1147,
+  892
+ ],
+ "juice-person": [
+  1000,
+  966
  ]
 }

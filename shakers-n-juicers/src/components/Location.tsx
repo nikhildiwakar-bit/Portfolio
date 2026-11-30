@@ -1,6 +1,7 @@
 import { Clock, MapPin, Navigation, Phone } from 'lucide-react'
 import { BRAND, HOURS, HOURS_NOTE, LINKS } from '../data/content'
 import { Eyebrow, Reveal, SplitHeading } from './Reveal'
+import { Photo } from './Photo'
 
 export default function Location() {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long' })
@@ -12,8 +13,17 @@ export default function Location() {
         <SplitHeading id="location-title" text="Right at Times Corner, near SMC Garden" className="mt-4 max-w-3xl text-4xl font-semibold leading-[1.05] text-forest sm:text-6xl" />
         <div className="mt-12 grid gap-6 lg:grid-cols-[1.3fr_1fr]">
           <Reveal>
-            <div className="paper h-[340px] overflow-hidden rounded-[24px] ring-1 ring-ink/10 sm:h-[460px] lg:h-full lg:min-h-[520px]">
-              <iframe title={`Map showing ${BRAND.name} in Vesu, Surat`} src={LINKS.mapEmbed} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen />
+            <div className="space-y-5">
+              <figure className="paper relative overflow-hidden rounded-[24px] bg-paper ring-1 ring-ink/10">
+                <Photo name="storefront" alt="Shakers 'n' Juicers shop front at Times Corner, VIP Road, Vesu" eager />
+                <figcaption className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div><p className="font-display text-xl font-semibold text-forest">Look for this shopfront</p><p className="text-sm text-ink/65">Shop No. G-7, Times Corner, VIP Road — near SMC Garden.</p></div>
+                  <a href={LINKS.directions} target="_blank" rel="noopener noreferrer" className="btn btn-primary shrink-0"><Navigation size={16} /> Get Directions</a>
+                </figcaption>
+              </figure>
+              <div className="paper h-[320px] overflow-hidden rounded-[24px] ring-1 ring-ink/10 sm:h-[380px]">
+                <iframe title={`Map showing ${BRAND.name} in Vesu, Surat`} src={LINKS.mapEmbed} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen />
+              </div>
             </div>
           </Reveal>
           <div className="space-y-5">
