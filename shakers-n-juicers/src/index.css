@@ -47,3 +47,11 @@ h1,h2,h3,h4 { @apply font-display; letter-spacing: -0.005em; }
 @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 .bob { animation: bob 6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .scene-drift, .bubble, .glint, .bob { animation: none !important; } }
+
+@keyframes sway { 0%,100% { transform: rotateY(-5deg) rotateX(1deg); } 50% { transform: rotateY(5deg) rotateX(-1deg); } }
+.scene-sway { animation: sway 9s ease-in-out infinite; }
+@keyframes sweep { 0% { left: -30%; opacity: 0; } 15% { opacity: 1; } 55% { left: 110%; opacity: 1; } 100% { left: 110%; opacity: 0; } }
+.sweep { animation: sweep 7s ease-in-out infinite; }
+@keyframes dropfloat { 0%,100% { transform: translateY(0) scale(1); opacity: .9; } 50% { transform: translateY(14px) scale(.8); opacity: .5; } }
+.drop { animation: dropfloat 4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .scene-sway, .sweep, .drop { animation: none !important; } }
