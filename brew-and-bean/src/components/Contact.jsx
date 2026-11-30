@@ -51,16 +51,6 @@ export default function Contact() {
               </ul>
             </div>
 
-            <div>
-              <h3 className="border-b border-espresso/15 pb-3 font-serif text-2xl">Good to know</h3>
-              <ul className="mt-4 space-y-2 text-sm text-espresso/70">
-                <li>Dine-in, takeaway and delivery</li>
-                <li>UPI, cards and cash accepted</li>
-                <li>Free Wi-Fi, with plenty of power sockets</li>
-                <li>Vegetarian and vegan options on the menu</li>
-              </ul>
-            </div>
-
             <div className="text-espresso">
               <p className="mb-4 text-xs uppercase tracking-[0.25em] text-espresso/50">Follow along</p>
               <SocialLinks />
