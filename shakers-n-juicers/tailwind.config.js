@@ -11,10 +11,10 @@ export default {
         coconut: '#FBF4E8',
         paper: '#FFFDF8',
         ink: '#16281F',
-        forest: { DEFAULT: '#0B3B2E', 800: '#0F4A3A', 900: '#072A21', 950: '#041A14' },
+        forest: { DEFAULT: '#0A3822', 800: '#10492F', 900: '#072A19', 950: '#04190F' },
       },
       fontFamily: {
-        display: ['Fraunces', 'Georgia', 'serif'],
+        display: ['"Playfair Display"', 'Georgia', 'serif'],
         sans: ['"DM Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
