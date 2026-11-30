@@ -18,10 +18,10 @@ function reducer(state, a) {
   switch (a.type) {
     case 'add': {
       const found = state.items.find((i) => i.id === a.product.id)
-      const { id, name, price, art, img } = a.product
+      const { id, name, price, art, img, pos } = a.product
       const items = found
         ? state.items.map((i) => (i.id === id ? { ...i, qty: i.qty + (a.qty || 1) } : i))
-        : [...state.items, { id, name, price, art, img, qty: a.qty || 1 }]
+        : [...state.items, { id, name, price, art, img, pos, qty: a.qty || 1 }]
       return { ...state, items }
     }
     case 'qty':
