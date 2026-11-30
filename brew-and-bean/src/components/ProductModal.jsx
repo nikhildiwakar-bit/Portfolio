@@ -59,7 +59,7 @@ export default function ProductModal({ product, onClose }) {
             <button type="button" onClick={onClose} aria-label="Close details" className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-ink/70 backdrop-blur transition hover:bg-caramel hover:text-ink">
               <X className="h-5 w-5" />
             </button>
-            <CoffeeImage src={product.img} art={product.art} alt={`${product.name}`} className="aspect-[4/3] w-full md:aspect-auto md:min-h-[480px]" />
+            <CoffeeImage src={product.img} art={product.art} position={product.pos} alt="" className="aspect-[4/3] w-full md:aspect-auto md:min-h-[480px]" />
             <div className="flex flex-col p-7 sm:p-10">
               <p className="eyebrow !text-caramel-400">{product.tag}</p>
               <h3 className="mt-3 font-serif text-3xl sm:text-4xl">{product.name}</h3>
