@@ -1,4 +1,4 @@
-import { Instagram, MessageCircle, Navigation, Phone, Send } from 'lucide-react'
+import { ExternalLink, Instagram, MessageCircle, Navigation, Phone, Send } from 'lucide-react'
 import { useState } from 'react'
 import { BRAND, LINKS } from '../data/content'
 import { Eyebrow, Reveal, SplitHeading } from './Reveal'
@@ -20,6 +20,7 @@ export default function Contact() {
             <a href={LINKS.tel} className={card}><span className={`${ico} bg-melon`}><Phone size={20} /></span><span><b className="block font-display text-lg font-semibold">Call us</b><span className="text-sm text-coconut/70">{BRAND.phoneDisplay}</span></span></a>
             <a href={LINKS.whatsapp("Hello Shakers 'n' Juicers!")} target="_blank" rel="noopener noreferrer" className={card}><span className={`${ico} bg-lime-600`}><MessageCircle size={20} /></span><span><b className="block font-display text-lg font-semibold">WhatsApp</b><span className="text-sm text-coconut/70">Orders for takeaway &amp; delivery</span></span></a>
             <a href={LINKS.directions} target="_blank" rel="noopener noreferrer" className={card}><span className={`${ico} bg-mango text-ink`}><Navigation size={20} /></span><span><b className="block font-display text-lg font-semibold">Directions</b><span className="text-sm text-coconut/70">Times Corner, VIP Road, Vesu</span></span></a>
+            <a href={BRAND.zomatoUrl} target="_blank" rel="noopener noreferrer" className={card}><span className={`${ico} bg-melon`}><ExternalLink size={20} /></span><span><b className="block font-display text-lg font-semibold">Zomato</b><span className="text-sm text-coconut/70">View us on Zomato</span></span></a>
             <a href={BRAND.instagramUrl} target="_blank" rel="noopener noreferrer" className={card}><span className={`${ico} bg-white/15`}><Instagram size={20} /></span><span><b className="block font-display text-lg font-semibold">Instagram</b><span className="text-sm text-coconut/70">@{BRAND.instagramHandle}</span></span></a>
           </div>
         </div>

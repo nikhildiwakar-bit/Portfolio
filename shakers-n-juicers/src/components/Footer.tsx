@@ -20,6 +20,7 @@ export default function Footer() {
           <p className="font-bold text-coconut">Visit</p>
           <address className="mt-3 not-italic">{BRAND.addressLines.map((l) => <span key={l} className="block">{l}</span>)}</address>
           <a href={LINKS.tel} className="mt-3 block font-semibold text-mango">{BRAND.phoneDisplay}</a>
+          <a href={BRAND.zomatoUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block hover:text-mango">Zomato</a>
           <a href={BRAND.instagramUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block hover:text-mango">Instagram @{BRAND.instagramHandle}</a>
         </div>
       </div>

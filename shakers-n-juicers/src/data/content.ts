@@ -18,6 +18,7 @@ export const BRAND = {
   ratingCount: 106,
   /** TODO: paste the shop's exact Google "reviews" link here when you have it. Until then we link to the Google Maps listing. */
   googleReviewsUrl: '',
+  zomatoUrl: 'https://www.zomato.com/surat/shakers-n-juicers-vesu',
   instagramHandle: 'shakers_n_juicers',
   instagramUrl: 'https://www.instagram.com/shakers_n_juicers/',
 }

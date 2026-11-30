@@ -34,6 +34,7 @@ export default function Reviews() {
           <Reveal delay={0.1}><p className="mt-6 max-w-md text-lg leading-relaxed text-ink/70">This is the shop’s public rating on Google. Read what guests have written — and if you’ve visited, tell us how we did.</p></Reveal>
           <Reveal delay={0.2} className="mt-8 flex flex-wrap gap-3">
             <a href={LINKS.reviews} target="_blank" rel="noopener noreferrer" className="btn btn-primary">Read reviews on Google <ExternalLink size={15} /></a>
+            <a href={BRAND.zomatoUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline">View on Zomato <ExternalLink size={15} /></a>
             <a href={BRAND.instagramUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline"><Instagram size={16} /> @{BRAND.instagramHandle}</a>
           </Reveal>
         </div>
