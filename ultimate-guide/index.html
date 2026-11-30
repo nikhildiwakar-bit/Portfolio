@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="hi-IN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ultimate Frisbee Guide</title>
+<meta name="theme-color" content="#0b3d2e">
+<style>
+:root{--bg:#f4f7f5;--card:#fff;--ink:#12251d;--mut:#5b6f65;--pri:#0b7a52;--acc:#f5a524;--line:#dbe5df;--warn:#fff4d6}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1814;--card:#16241e;--ink:#e8f2ec;--mut:#9ab3a5;--pri:#34c58a;--line:#26382f;--warn:#3a3114}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#0b3d2e;color:#fff;padding:18px 16px 0;position:sticky;top:0;z-index:5}
+header h1{margin:0 0 2px;font-size:20px}header p{margin:0 0 10px;font-size:13px;opacity:.8}
+nav{display:flex;gap:4px;overflow-x:auto}nav button{flex:none;background:none;border:0;color:#cfe;padding:10px 14px;font:600 14px system-ui;border-bottom:3px solid transparent;cursor:pointer}
+nav button.on{color:#fff;border-color:var(--acc)}
+main{max-width:860px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0}
+details.card summary{cursor:pointer;font-weight:700;list-style:none}details.card summary::before{content:"▸ ";color:var(--pri)}details[open] summary::before{content:"▾ "}
+table{border-collapse:collapse;width:100%;font-size:14px;display:block;overflow-x:auto}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--line)}
+.note{background:var(--warn);border-left:4px solid var(--acc);padding:8px 12px;border-radius:6px;font-size:14px;margin:10px 0}
+.ok{color:var(--pri);font-weight:700}
+a{color:var(--pri)}svg{max-width:100%;height:auto}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--pri);width:0;transition:width .3s}
+label.t{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:15px}
+.hide{display:none}small{color:var(--mut)}
+.q{margin:8px 0}.q button{display:block;width:100%;text-align:left;margin:4px 0;padding:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;font:inherit;cursor:pointer}
+</style></head><body>
+<header><h1>🥏 Ultimate Frisbee Guide</h1><p>Beginner se International tak · Hinglish</p>
+<nav id="nav"></nav></header>
+<main>
+<section id="t-guide"></section>
+<section id="t-field" class="hide"></section>
+<section id="t-road" class="hide"></section>
+<section id="t-quiz" class="hide"></section>
+<section id="t-src" class="hide"></section>
+</main>
+<script>
+const TABS=[["guide","📖 Guide"],["field","📐 Field"],["road","🗓️ 90-Day"],["quiz","❓ Quiz"],["src","🔗 Sources"]];
+const V='<span class="note">⚠️ Verify: ye number WFDF rulebook (2025-2028) se ek baar confirm kar lein.</span>';
+const GUIDE=[
+["1. History aur Origin",`<p>Ultimate ki shuruaat <b>1960s ke end</b> mein USA ke Columbia High School (Maplewood, New Jersey) ke students ne ki — Joel Silver, Jonny Hines aur Buzzy Hellring ko aam taur par pioneers maana jata hai. Pehla intercollegiate match 1972 mein Rutgers vs Princeton hua mana jata hai. Disc ka naam "Frisbie" pie company se aaya.</p>
+<p><b>WFDF</b> (World Flying Disc Federation) 1985 mein bani. IOC ne WFDF ko <b>provisional recognition 2013</b> aur <b>full recognition 2015</b> mein di (Ultiworld/Topend Sports report ke mutabiq). Ultimate ko <b>LA 2028</b> Olympics ke liye consider kiya gaya par <b>August 2022</b> mein drop ho gaya; ab nazar <b>Brisbane 2032</b> par hai (4-on-4 beach showcase). Abhi tak ye Olympic sport nahi hai.</p>${V}`],
+["2. Ultimate kya hai, kaise kaam karta hai",`<ul><li>Do teams, ek disc. Disc ko hath mein lekar daudna <b>mana</b> hai — sirf pass karna hai.</li><li>Goal: disc ko opponent ke <b>end zone</b> mein catch karna = 1 point.</li><li>Turnover: drop, interception, out-of-bounds, ya stall count 10 tak pahunch jana.</li><li><b>Self-officiated:</b> koi referee nahi; players khud calls dete hain. Isko <b>Spirit of the Game (SOTG)</b> kehte hain.</li><li>Mixed, Open aur Women divisions hoti hain.</li></ul>`],
+["3. WFDF Official Rules (Summary)",`<table><tr><th>Rule</th><th>Detail</th></tr>
+<tr><td>Stall count</td><td class="ok">Defender 1 se 10 tak 1-second gap mein ginta hai; "t" of "ten" tak disc haath mein ho to turnover (WFDF basic rules, verified).</td></tr>
+<tr><td>Rulebook edition</td><td class="ok">WFDF Rules of Ultimate 2025–2028 (current)</td></tr>
+<tr><td>Players</td><td>7 per team on field</td></tr>
+<tr><td>Pivot</td><td>Catch ke baad ek foot ground par fixed (pivot), doosra pair ghoom sakta hai</td></tr>
+<tr><td>Fouls / Violations</td><td>Foul = physical contact; Violation = travel, double-team, strip etc. Call: "Foul!", "Travel!"</td></tr>
+<tr><td>Calls</td><td>Contested call par player "contest" kar sakta hai; disc wapas thrower ke paas</td></tr>
+<tr><td>Pull</td><td>Har point ki shuruaat defence ke pull (lambi throw) se</td></tr>
+<tr><td>Timeouts</td><td>Rulebook ke mutabiq limited per half</td></tr></table>
+<div class="note"><b>Official vs local:</b> India ke local tournaments mein 5v5, 4v4, time cap ya "games to 11" jaise <i>local variations</i> ho sakte hain. Official WFDF format ke liye hamesha rulebook dekhein.</div>${V}`],
+["4. Field, Equipment, Conditions",`<p>Tab <b>📐 Field</b> mein diagram hai. Standard: <b>100 m × 37 m</b> (end zones 18 m each, central zone 64 m) — ye numbers 2021–24 appendix mein confirm hue; 2025–28 Figure 1 se verify karein.</p>
+<ul><li><b>Disc:</b> standard 175 g, ~27 cm diameter (WFDF-approved disc).</li><li><b>Cleats:</b> grass ke liye studs; metal studs mana. <b>Cones</b> boundary ke liye.</li><li><b>Conditions:</b> baarish/hawa mein game hota hai; lightning mein ruk jata hai.</li></ul>${V}`],
+["5. Positions aur Roles",`<table><tr><th>Role</th><th>Kaam</th></tr>
+<tr><td>Handler</td><td>Disc ko control karta hai, short/medium throws, reset</td></tr>
+<tr><td>Cutter</td><td>Space mein daud kar catch, deep aur under cuts</td></tr>
+<tr><td>Hybrid</td><td>Dono kaam</td></tr>
+<tr><td>Defender (D-line)</td><td>Marking, blocks, force</td></tr>
+<tr><td>O-line / D-line</td><td>Offence ya defence ke liye specialised lines</td></tr></table>`],
+["6. Throwing aur Catching",`<table><tr><th>Throw</th><th>Kab use</th></tr>
+<tr><td>Backhand</td><td>Sabse basic; sab angles</td></tr><tr><td>Forehand (flick)</td><td>Open side, fast release</td></tr>
+<tr><td>Hammer / Scoober</td><td>Upar se marker ke upar</td></tr><tr><td>Blade</td><td>Curve throw</td></tr>
+<tr><td>Huck</td><td>Lambi deep throw</td></tr><tr><td>Pull</td><td>Point start</td></tr></table>
+<p><b>Catching:</b> Pancake (dono haath upar-neeche), one-hand, "C-grip" (side). Eyes disc par, haath pehle.</p>
+<p><b>Drill:</b> Partner throw 10 m — 20 backhand + 20 forehand roz.</p>`],
+["7. Offence aur Defence Strategies",`<ul><li><b>Vertical stack:</b> 7 players ek line mein; cutters alternately cut karte hain.</li><li><b>Horizontal stack:</b> 3 handlers + 4 cutters side-to-side.</li><li><b>Ho-Stack, Side stack:</b> variations.</li><li><b>Defence:</b> Person (man-to-man) aur <b>Zone</b> (cup + wall); force flick / force backhand / force middle.</li></ul>`],
+["8. Scoring aur Match Format",`<p>Format: <b>games to 15, half at 8, win by 1+, time caps</b> (e.g. 100 min + hard cap). Har goal = 1 point.</p>${V}<p>Local tournaments mein <b>time-based</b> ya <b>games to 11</b> dekhne ko milta hai.</p>`],
+["9. Outdoor, Indoor, Beach",`<table><tr><th>Type</th><th>Alag kya</th></tr>
+<tr><td>Outdoor</td><td>Full 7v7, grass</td></tr><tr><td>Indoor</td><td>Chhota court, kam players (e.g. 5v5)</td></tr>
+<tr><td>Beach</td><td>5v5 sand par, WFDF Beach appendix; <b>Beach 4s</b> alag rules</td></tr></table>
+<p>WFDF ke alag rules: Beach Ultimate Appendix aur Beach 4s Rules 2025–28.</p>`],
+["10. Fitness aur Skills",`<ul><li>Sprint speed + agility (cuts)</li><li>Endurance (7v7, long points)</li><li>Vertical jump (layouts, grabs)</li><li>Core, shoulder stability</li><li>Skills: throws, catching, field IQ, <b>SOTG</b></li></ul>`],
+["11. Beginner → Pro Roadmap",`<p>Beginner (0-3 mo) → Club (3-12 mo) → Regional tournaments → State/National trials → International. Detail ke liye <b>🗓️ 90-Day</b> tab dekhein.</p>`],
+["12. International Tournaments",`<ul><li><b>WUGC</b> – World Ultimate &amp; Guts Championships (national teams)</li><li><b>WUCC</b> – World Ultimate Club Championships</li><li><b>WBUC</b> – World Beach Ultimate Championships</li><li><b>World Games</b> – multi-sport event, ultimate shamil raha hai</li><li>Asia-Oceanic Ultimate Championships (AOUC)</li></ul>${V}`],
+["13. WFDF aur Governance",`<p>WFDF world governing body hai, IOC-recognised (2015). Continental federations (jaise Asia Oceania Flying Disc Confederation) aur National Associations (NAs) uske neeche aate hain. Rules WFDF Rules Committee banati hai; nayi edition 4-saal mein ek baar.</p>`],
+["14. India mein Ultimate",`<ul><li><b>UPAI</b> (Ultimate Players Association of India) 2013 mein bana; WFDF ne purane member FDFI ki membership revoke karke UPAI ko regular member banaya (Ultiworld/WFDF).</li><li><b>Tournaments:</b> Bharat Trophy (inter-state), India Ultimate Nationals (pehli 2017), India Ultimate Open (pehla 2018), Ashoka Ultimate Championship, Usha Hydhat (Hyderabad).</li><li>Business Standard ke mutabiq UPAI ne ~10,000 players claim kiye.</li></ul>
+<div class="note">⚠️ <b>Conflict:</b> 2026 ki ek WION report Bharat Trophy ko "Flying Disc Sports Federation (India)" ka event bata rahi hai. Current official body ke liye <a href="https://wfdf.sport/members/">WFDF members page</a> dekhein. Mai yahan koi team ya stat invent nahi kar raha.</div>`],
+["15. India mein kaise shuru karein",`<ol><li>Apne city ki Ultimate community dhundhein (Instagram/Facebook/WhatsApp, UPAI / state associations).</li><li>Ek WFDF-approved disc lein (~₹1000–2000 range; price indicative).</li><li>Weekend pick-up game join karein.</li><li>Local league → Regional → State.</li><li>Rulebook padhein (free PDF).</li></ol>`],
+["16. Career aur Coaching",`<ul><li>Player → Captain → Coach</li><li>WFDF Coaching Education aur Rules/Observer certification</li><li>Tournament organiser, Spirit Captain</li><li>Sports science, media, equipment brand/club management</li></ul><div class="note">Professional leagues (jaise UFA, USA) mostly USA/Europe mein hain; India mein abhi mostly amateur/club level hai.</div>`],
+["17. Future Scope",`<ul><li>Olympic bid (2032 Brisbane target)</li><li>Youth/mixed/Ultimate 4s ka growth</li><li>Multiple countries mein federations badh rahe hain (WFDF census reports dekhein)</li><li>India mein college/city leagues expand ho rahi hain.</li></ul>`]
+];
+const FIELD=`<div class="card"><h3>Field Diagram (top view)</h3>
+<svg viewBox="0 0 740 270" role="img" aria-label="Ultimate field">
+<rect x="10" y="10" width="720" height="250" fill="#2e9e5b" stroke="#fff" stroke-width="3"/>
+<rect x="10" y="10" width="130" height="250" fill="#1f7a45" stroke="#fff" stroke-width="3"/>
+<rect x="600" y="10" width="130" height="250" fill="#1f7a45" stroke="#fff" stroke-width="3"/>
+<g fill="#fff" font-family="system-ui" font-size="14" text-anchor="middle"><text x="75" y="140">End Zone</text><text x="75" y="158">18 m</text><text x="665" y="140">End Zone</text><text x="665" y="158">18 m</text><text x="370" y="140">Central Zone 64 m</text><text x="370" y="256">Total 100 m</text></g>
+<text x="745" y="140" fill="#888" font-size="12" transform="rotate(90 745 140)" text-anchor="middle">37 m</text>
+<g fill="#f5a524"><circle cx="300" cy="90" r="9"/><circle cx="340" cy="190" r="9"/><circle cx="400" cy="130" r="9"/></g><g fill="#e0e0e0"><circle cx="305" cy="100" r="9"/><circle cx="345" cy="180" r="9"/></g></svg>
+<small>Orange = offence, grey = defence. 18/64/18 m split verify karein (2025–28 Figure 1).</small></div>
+<div class="card"><h3>Vertical Stack</h3><svg viewBox="0 0 400 120"><g fill="#f5a524"><circle cx="40" cy="60" r="10"/><circle cx="100" cy="60" r="10"/><circle cx="160" cy="60" r="10"/><circle cx="220" cy="60" r="10"/></g><path d="M220 60 C260 20 300 20 340 60" stroke="#fff" fill="none" stroke-width="3"/><text x="40" y="100" fill="#888" font-size="12">Cutters line</text></svg></div>`;
+const WEEKS=[
+["Week 1","Disc handle karna seekhna","Backhand 20 throws daily, rules padhna","Test: 10 m par 7/10 accurate"],
+["Week 2","Forehand introduce","Partner throw + catch pancake","Test: 10 m par 5/10 forehand"],
+["Week 3","Catching + footwork, pivot","Pivot drill, 1-on-1 marking","Pivot ke sath 10 passes bina travel"],
+["Week 4","Cuts (under/deep)","Cutting drill with partner","Mini scrimmage 3v3 play"],
+["Week 5","Fitness base","Sprint 10x30 m, core 3x/week","1.6 km run time note karein"],
+["Week 6","Stack basics","Vertical stack walkthrough","Offence ek point score karwana"],
+["Week 7","Defence basics","Force + marking, stall count","Block ya D-call par attempt"],
+["Week 8","Hammer/scoober + huck","Distance throws","20 m huck 3/10 catchable"],
+["Week 9","Rules aur calls","Foul/violation scenarios, SOTG discussion","Written/verbal rules test 80%"],
+["Week 10","Game IQ","Pick-up games, role samajhna","Handler ya cutter role chuno"],
+["Week 11","Zone defence intro","Cup/wall drill","Zone D mein 1 turnover"],
+["Week 12","Tournament prep","Full 7v7 scrimmage, recovery","Local team/league join"],
+["Week 13 (Day 85-90)","Review + plan","Skills retest, next 90 days plan","Final self-assessment: 1-10 score"]
+];
+const QUIZ=[
+["Stall count kitne tak jata hai?",["7","10","15"],1],
+["Disc haath mein leke daudna?",["Allowed","Mana hai","Sirf end zone mein"],1],
+["Ultimate mein referee hota hai?",["Haan","Nahi, self-officiated","Sirf finals mein"],1],
+["Current WFDF rulebook edition?",["2013–2016","2021–2024","2025–2028"],2],
+["IOC ne WFDF ko full recognition kab di?",["2015","1985","2022"],0]
+];
+const $=s=>document.querySelector(s);
+const nav=$("#nav");
+TABS.forEach(([k,l],i)=>{const b=document.createElement("button");b.textContent=l;b.onclick=()=>show(k);b.dataset.k=k;nav.append(b)});
+function show(k){TABS.forEach(([x])=>{$("#t-"+x).classList.toggle("hide",x!==k)});nav.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.k===k))}
+$("#t-guide").innerHTML=GUIDE.map(([t,b])=>`<details class="card"><summary>${t}</summary>${b}</details>`).join("");
+$("#t-field").innerHTML=FIELD;
+let st={};try{st=JSON.parse(localStorage.getItem("ug")||"{}")}catch(e){}
+function save(){try{localStorage.setItem("ug",JSON.stringify(st))}catch(e){}}
+function road(){const total=WEEKS.length*3;const done=Object.values(st).filter(Boolean).length;
+$("#t-road").innerHTML=`<div class="card"><b>Progress: ${done}/${total}</b><div class="bar"><i style="width:${done/total*100}%"></i></div></div>`+WEEKS.map((w,i)=>`<div class="card"><b>${w[0]}</b><br>${[["Goal",w[1]],["Practice",w[2]],["Assessment",w[3]]].map(([n,t],j)=>`<label class="t"><input type="checkbox" data-id="${i}-${j}" ${st[i+"-"+j]?"checked":""}><span><b>${n}:</b> ${t}</span></label>`).join("")}</div>`).join("");
+document.querySelectorAll("#t-road input").forEach(c=>c.onchange=()=>{st[c.dataset.id]=c.checked;save();road()})}
+road();
+$("#t-quiz").innerHTML=QUIZ.map(([q,o,a],i)=>`<div class="card q"><b>${q}</b>${o.map((x,j)=>`<button data-a="${a}" data-j="${j}">${x}</button>`).join("")}</div>`).join("");
+document.querySelectorAll("#t-quiz button").forEach(b=>b.onclick=()=>{b.parentNode.querySelectorAll("button").forEach(x=>x.disabled=true);b.textContent+=b.dataset.a===b.dataset.j?" ✅":" ❌"});
+$("#t-src").innerHTML=`<div class="card"><h3>Sources</h3><ul>
+<li><a href="https://rules.wfdf.sport/">WFDF Rules of Ultimate (official)</a></li>
+<li><a href="https://wfdf.sport/2025/01/wfdf-publishes-2025-2028-ultimate-rules/">WFDF publishes 2025–2028 Ultimate Rules</a></li>
+<li><a href="https://wfdf.sport/organisation/about-wfdf/">About WFDF</a></li>
+<li><a href="https://wfdf.sport/wp-content/uploads/2024/09/WFDF-2024-Annual-Census-Report.pdf">WFDF 2024 Census Report</a></li>
+<li><a href="https://ultiworld.com/livewire/wfdf-announces-major-changes-indian-membership/">WFDF Indian membership change (Ultiworld)</a></li>
+<li><a href="https://ultiworld.com/2022/08/10/ultimate-dropped-from-los-angeles-2028-olympics-consideration/">Ultimate dropped from LA 2028</a></li>
+<li><a href="https://ultiworld.com/2024/10/18/4-on-4-beach-showcase-game-scheduled-with-eyes-on-the-2032-brisbane-olympics">Brisbane 2032 showcase</a></li>
+<li><a href="https://thesouthfirst.com/news/hyderabad-to-host-2nd-bharat-trophy-of-ultimate-frisbee-a-mix-gendered-sport-looking-to-grow-in-india">Bharat Trophy (South First)</a></li>
+<li><a href="https://business-standard.com/article/sports/a-power-packed-game-ultimate-frisbee-puts-patience-and-integrity-first-119032901205_1.html">Business Standard on Ultimate in India</a></li></ul>
+<div class="note"><b>Transparency:</b> Is session mein rules.wfdf.sport aur Wikipedia direct open nahi ho paye, isliye "Verify" wale numbers (field/disc/format) ko official PDF se match karna zaroori hai.</div></div>`;
+show("guide");
+</script></body></html>
