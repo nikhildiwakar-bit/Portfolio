@@ -68,17 +68,6 @@ export default function BeansJourney() {
               </AnimatePresence>
             </div>
           </div>
-
-          <div className="relative flex items-center gap-2 pb-8 pt-4 sm:gap-3" role="progressbar" aria-valuemin={1} aria-valuemax={journey.length} aria-valuenow={idx + 1} aria-label="Journey progress">
-            {journey.map((j, i) => (
-              <div key={j.title} className="flex-1">
-                <div className="h-1 overflow-hidden rounded-full bg-cream/15">
-                  <motion.div initial={false} animate={{ scaleX: i <= idx ? 1 : 0 }} transition={{ duration: 0.5 }} className="h-full origin-left" style={{ background: dots[i] === '#22110a' ? '#b87945' : dots[i] }} />
-                </div>
-                <p className={`mt-2 hidden text-[11px] uppercase tracking-widest transition-colors sm:block ${i === idx ? 'text-cream' : 'text-cream/35'}`}>{j.title.split(' ')[0]}</p>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
     </section>
