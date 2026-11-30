@@ -1,15 +1,27 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { PRODUCTS } from '../data/content'
 import { scrollToId } from '../lib/scroll'
 import JuiceScene from './JuiceScene'
+import { hasWebGL, prefersReducedMotion, useMediaQuery } from '../lib/utils'
 import { Eyebrow, Reveal, SplitHeading } from './Reveal'
 import { FramedPhoto } from './Photo'
 
+const JuiceGlass = lazy(() => import('../three/JuiceGlass'))
 const signature = PRODUCTS.filter((p) => p.featured)
 
 export default function Signature() {
   const rail = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [webgl] = useState(() => hasWebGL() && !prefersReducedMotion())
+  const mobile = useMediaQuery('(max-width: 767px)')
+  useEffect(() => {
+    if (!stage.current) return
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { rootMargin: '120px' })
+    io.observe(stage.current)
+    return () => io.disconnect()
+  }, [])
   const slide = (d: number) => rail.current?.scrollBy({ left: d * 320, behavior: 'smooth' })
 
   return (
@@ -25,7 +37,12 @@ export default function Signature() {
               <button onClick={() => scrollToId('location')} className="btn btn-glass">Find the shop</button>
             </Reveal>
           </div>
-          <Reveal delay={0.1}><JuiceScene /></Reveal>
+          <div ref={stage} className="relative h-[420px] sm:h-[540px]" data-cursor="">
+            <div className="absolute inset-x-[8%] top-[6%] h-[88%] rounded-full bg-[radial-gradient(circle,rgba(255,150,30,.30),rgba(255,150,30,0)_66%)]" />
+            {webgl ? (
+              <Suspense fallback={null}><JuiceGlass quality={mobile ? 'low' : 'high'} active={visible} /></Suspense>
+            ) : <JuiceScene />}
+          </div>
         </div>
 
         <div className="mt-16 flex items-end justify-between">
