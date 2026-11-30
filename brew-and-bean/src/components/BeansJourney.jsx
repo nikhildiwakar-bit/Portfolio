@@ -46,7 +46,7 @@ export default function BeansJourney() {
     <section id="journey" ref={outer} className="relative h-[480vh] bg-ink text-cream" aria-label="The beans journey">
       <div className="sticky top-0 flex h-screen flex-col overflow-hidden">
         <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_50%,rgba(184,121,69,0.16),transparent_60%)]" />
-        <div className="container-x relative flex flex-1 flex-col pt-24 sm:pt-28 sm:pb-6">
+        <div className="container-x relative flex flex-1 flex-col pt-24 sm:pt-28">
           <p className="text-xs font-medium uppercase tracking-[0.28em] text-caramel-400">03 · Where it comes from</p>
 
           <div className="grid flex-1 grid-rows-[38%_1fr] items-center gap-2 lg:grid-cols-12 lg:grid-rows-1 lg:gap-8">
@@ -57,6 +57,7 @@ export default function BeansJourney() {
             </div>
 
             <div className="relative lg:order-1 lg:col-span-6">
+              <p aria-hidden="true" className="absolute -top-10 left-0 font-serif text-[9rem] leading-none text-cream/[0.04] sm:text-[14rem]">0{idx + 1}</p>
               <AnimatePresence mode="wait">
                 <motion.div key={idx} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -24 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} className="relative" aria-live="polite">
                   <p className="flex items-center gap-2 text-sm text-caramel-400"><MapPin className="h-4 w-4" /> {s.place}</p>
@@ -67,7 +68,6 @@ export default function BeansJourney() {
               </AnimatePresence>
             </div>
           </div>
-
         </div>
       </div>
     </section>

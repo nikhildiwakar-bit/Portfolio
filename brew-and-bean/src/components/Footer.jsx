@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowRight, ArrowUp } from 'lucide-react'
 import Logo from './ui/Logo'
 import { SocialLinks } from './ui/Social'
-import { cafe, hours, navLinks } from '../data/content'
+import { navLinks } from '../data/content'
 import { useCart } from '../context/CartContext'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
@@ -62,32 +62,17 @@ export default function Footer() {
   return (
     <footer className="bg-ink pt-20 text-cream">
       <div className="container-x grid grid-cols-1 gap-12 pb-14 md:grid-cols-12">
-        <div className="md:col-span-3">
+        <div className="md:col-span-5">
           <Logo />
-          <p className="mt-5 max-w-sm text-sm leading-relaxed text-cream/60">Roasters and coffee bar in Indiranagar, Bengaluru. Small-batch coffee, roasted twice a week.</p>
+          <p className="mt-5 max-w-sm text-sm leading-relaxed text-cream/60">Roasters and coffee bar in Indiranagar, Bengaluru.<br />14, 12th Main Road, Bengaluru 560038</p>
           <div className="mt-7"><SocialLinks /></div>
         </div>
-        <nav aria-label="Footer" className="md:col-span-2">
+        <nav aria-label="Footer" className="md:col-span-3">
           <h3 className="font-serif text-lg">Explore</h3>
           <ul className="mt-5 space-y-3 text-sm text-cream/65">
             {navLinks.map((l) => <li key={l.href}><a href={l.href} className="transition hover:text-caramel">{l.label}</a></li>)}
           </ul>
         </nav>
-        <div className="md:col-span-3">
-          <h3 className="font-serif text-lg">Visit</h3>
-          <address className="mt-5 text-sm not-italic leading-relaxed text-cream/65">
-            {cafe.address[0]}<br />{cafe.address[1]}
-          </address>
-          <ul className="mt-4 space-y-1.5 text-sm text-cream/65">
-            {hours.map((h) => (
-              <li key={h.days}><span className="text-cream/45">{h.days}</span><br />{h.time}</li>
-            ))}
-          </ul>
-          <p className="mt-4 space-y-1 text-sm text-cream/65">
-            <a href={cafe.phoneHref} className="block transition hover:text-caramel">{cafe.phone}</a>
-            <a href={`mailto:${cafe.email}`} className="block transition hover:text-caramel">{cafe.email}</a>
-          </p>
-        </div>
         <div className="md:col-span-4">
           <h3 className="font-serif text-lg">Occasional email</h3>
           <p className="mb-5 mt-3 text-sm text-cream/60">New roasts and the odd offer. Never more than twice a month.</p>

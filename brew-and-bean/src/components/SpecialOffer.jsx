@@ -16,7 +16,7 @@ export default function SpecialOffer() {
   return (
     <section className="bg-cream px-5 pb-24 sm:px-8 lg:px-12">
       <Reveal className="relative mx-auto max-w-7xl overflow-hidden rounded-md bg-espresso-900 text-cream">
-        <CoffeeImage src={images.beans} art="beans" alt="" scrollZoom className="absolute inset-0 h-full w-full opacity-80" position="85% 40%" />
+        <CoffeeImage src={images.beans} art="beans" alt="" scrollZoom className="absolute inset-0 h-full w-full opacity-45" imgClassName="object-[50%_30%]" />
         <div className="absolute inset-0 bg-gradient-to-r from-espresso-900 via-espresso-900/90 to-espresso-900/30" />
         <div className="relative px-7 py-16 sm:px-14 sm:py-20 lg:max-w-3xl lg:px-16">
           <p className="text-xs font-medium uppercase tracking-[0.28em] text-caramel-400">First online order</p>

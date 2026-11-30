@@ -1,6 +1,5 @@
 import SectionHeading from './ui/SectionHeading'
 import Reveal from './ui/Reveal'
-import VegMark from './ui/VegMark'
 import { menu } from '../data/content'
 import { money } from '../context/CartContext'
 
@@ -9,7 +8,7 @@ export default function Menu() {
   return (
     <section id="menu" className="bg-beige-300/40 py-24 sm:py-32">
       <div className="container-x">
-        <SectionHeading eyebrow="07 · The menu" title="Everything on the counter" text="All items are vegetarian. Prices are in rupees and include GST. Oat, almond or soy milk is ₹50 extra." />
+        <SectionHeading eyebrow="07 · The menu" title="Everything on the counter" text="Prices are in rupees and include GST. Oat, almond or soy milk is ₹50 extra." />
 
         <div className="grid gap-x-16 gap-y-14 border-t border-espresso/25 pt-10 md:grid-cols-2">
           {menu.map((group, gi) => (
@@ -22,7 +21,7 @@ export default function Menu() {
                 {group.items.map((item) => (
                   <li key={item.name}>
                     <div className="flex items-baseline gap-3">
-                      <h4 className="flex items-center gap-2 font-serif text-lg"><VegMark />{item.name}</h4>
+                      <h4 className="font-serif text-lg">{item.name}</h4>
                       <span aria-hidden="true" className="mb-1 flex-1 border-b border-dotted border-espresso/30" />
                       <span className="tabular-nums text-espresso">{money(item.price)}</span>
                     </div>

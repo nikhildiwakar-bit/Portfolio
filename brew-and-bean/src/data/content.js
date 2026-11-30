@@ -1,8 +1,11 @@
 const local = (name) => `${import.meta.env.BASE_URL}images/${name}`
 
-// The site uses a single photograph; it ships with the site, so nothing depends on an outside host.
+// Every image ships with the site, so nothing depends on an outside host.
 export const images = {
-  beans: local('floating-beans.webp'),
+  interior: local('cafe-interior.webp'),
+  beans: local('beans-pile.webp'),
+  splash: local('splash.webp'),
+  floating: local('floating-beans.webp'),
 }
 
 export const cafe = {
