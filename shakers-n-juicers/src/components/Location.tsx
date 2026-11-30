@@ -21,9 +21,6 @@ export default function Location() {
                   <a href={LINKS.directions} target="_blank" rel="noopener noreferrer" className="btn btn-primary shrink-0"><Navigation size={16} /> Get Directions</a>
                 </figcaption>
               </figure>
-              <div className="paper h-[320px] overflow-hidden rounded-[24px] ring-1 ring-ink/10 sm:h-[380px]">
-                <iframe title={`Map showing ${BRAND.name} in Vesu, Surat`} src={LINKS.mapEmbed} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen />
-              </div>
             </div>
           </Reveal>
           <div className="space-y-5">

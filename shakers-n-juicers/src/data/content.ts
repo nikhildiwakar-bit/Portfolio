@@ -86,7 +86,7 @@ export interface Product {
 
 export const PRODUCTS: Product[] = [
   { id: 'watermelon', name: 'Watermelon', category: 'juices', photo: 'watermelon-bowl', featured: true, blurb: 'A showpiece served in a carved watermelon bowl, finished with cream and a carved flower.' },
-  { id: 'cold-coco', name: 'Cold Coco', category: 'cold', photo: 'cold-coco', featured: true, blurb: 'Our chilled Cold Coco, served cold with a straw — a regular favourite at the counter.' },
+  { id: 'cold-coco', name: 'Cold Coco', category: 'cold', photo: 'cold-coco', featured: true, blurb: 'Our chilled Cold Coco, served cold with straws — a regular favourite at the counter.' },
   { id: 'coconut-rajwadi', name: 'Coconut Rajwadi with Dry Fruits', category: 'special', photo: 'coconut-rajwadi', featured: true, blurb: 'Served in a whole coconut and topped with dry fruits.' },
   { id: 'fruit-shakes', name: 'Fresh Fruit Shakes', category: 'shakes', photo: 'fruit-shake', featured: true, blurb: 'Tall, colourful fruit shakes in a glass mug. Ask at the counter for today’s flavours.' },
   { id: 'watermelon-juice', name: 'Watermelon Juice', category: 'juices', photo: 'watermelon-juice', featured: false, blurb: 'Chilled watermelon juice in a big glass mug.' },
@@ -137,7 +137,7 @@ export const GALLERY: GalleryItem[] = [
   g('pineapple-dryfruit', 'Pineapple Dry Fruit', 'Bowls', 'Pineapple served as a bowl topped with dry fruits'),
   g('ice-cream-pomegranate', 'Ice Cream', 'Desserts', 'Ice cream topped with pomegranate pearls on a wooden board'),
   g('purple-fruit-shake', 'Purple Fruit Shake', 'Shakes', 'Tall purple fruit shake in a glass mug'),
-  g('cold-coco', 'Cold Coco', 'Juices', 'A cup of chilled Cold Coco with a black straw'),
+  g('cold-coco', 'Cold Coco', 'Juices', 'A tall glass of chilled Cold Coco with two striped straws'),
   g('mix-fruit-cream', 'Mix Fruit with Cream & Ice-Cream', 'Bowls', 'Mixed fruit with cream and ice-cream in a steel bowl'),
   g('watermelon-juice', 'Watermelon Juice', 'Juices', 'Red watermelon juice in a glass mug'),
   g('smoking-dessert', 'Smoking Dessert', 'Desserts', 'Chocolate dessert served on a smoking plate'),
