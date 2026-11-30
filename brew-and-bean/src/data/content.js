@@ -16,10 +16,11 @@ export const cafe = {
 }
 
 export const navLinks = [
+  // Same order as the sections appear on the page, so the active link moves top to bottom.
   { label: 'Home', href: '#home' },
-  { label: 'Menu', href: '#menu' },
-  { label: 'Our Story', href: '#story' },
   { label: 'Coffee', href: '#coffee' },
+  { label: 'Our Story', href: '#story' },
+  { label: 'Menu', href: '#menu' },
   { label: 'Contact', href: '#contact' },
 ]
 

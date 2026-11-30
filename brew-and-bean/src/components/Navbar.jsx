@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Menu, ShoppingBag, X } from 'lucide-react'
 import Logo from './ui/Logo'
 import { SocialLinks } from './ui/Social'
@@ -14,8 +14,6 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const active = useScrollSpy(ids)
-  const { scrollYProgress } = useScroll()
-  const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 28 })
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 24)
@@ -97,7 +95,6 @@ export default function Navbar() {
             </button>
           </div>
         </nav>
-        <motion.div aria-hidden="true" style={{ scaleX: progress }} className="absolute inset-x-0 bottom-0 h-px origin-left bg-caramel" />
       </header>
 
       <AnimatePresence>
