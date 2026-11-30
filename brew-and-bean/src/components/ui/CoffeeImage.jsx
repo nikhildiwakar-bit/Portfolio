@@ -16,7 +16,7 @@ export default function CoffeeImage({ src, alt, art = 'espresso', className = ''
   const zoom = scrollZoom && !reduced ? { scale } : undefined
 
   return (
-    <div ref={root} className={`relative overflow-hidden bg-espresso-800 ${className}`}>
+    <div ref={root} className={`${/\babsolute\b/.test(className) ? '' : 'relative'} overflow-hidden bg-espresso-800 ${className}`}>
       <motion.div style={zoom} className="absolute inset-0">
         <CoffeeArt variant={art} className="absolute inset-0 h-full w-full" />
         {src && state !== 'error' && (

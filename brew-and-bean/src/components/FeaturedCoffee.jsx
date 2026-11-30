@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Plus } from 'lucide-react'
 import SectionHeading from './ui/SectionHeading'
@@ -62,6 +62,12 @@ function ProductCard({ product, onOpen }) {
 export default function FeaturedCoffee() {
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState(null)
+  // The hero's quick-pick tiles ask for a category by event
+  useEffect(() => {
+    const on = (e) => setFilter(e.detail)
+    window.addEventListener('bb:filter', on)
+    return () => window.removeEventListener('bb:filter', on)
+  }, [])
   const list = products.filter((p) => filter === 'all' || p.category === filter)
 
   return (

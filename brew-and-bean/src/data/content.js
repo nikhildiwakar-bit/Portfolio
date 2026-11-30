@@ -4,6 +4,8 @@ const local = (name) => `${import.meta.env.BASE_URL}images/${name}`
 export const images = {
   interior: local('cafe-interior.webp'),
   beans: local('beans-pile.webp'),
+  splash: local('splash.webp'),
+  floating: local('floating-beans.webp'),
 }
 
 export const cafe = {
