@@ -4,7 +4,7 @@ import { Relay } from './relay.js';
 
 export { BROKERS, Relay } from './relay.js';
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-export const CONTROLLER_URL = 'https://nikhildiwakar-bit.github.io/Portfolio/tv/';
+export const CONTROLLER_URL = 'https://fs-office-tv.up.railway.app/';
 export const DEFAULT_RELAY = 'https://ntfy.sh';
 export const MAX_ENVELOPE_BYTES = 3900;
 

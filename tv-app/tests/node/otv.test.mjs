@@ -11,7 +11,7 @@ const hex = b => Buffer.from(b).toString('hex');
 
 test('exports and constants', () => {
     assert.equal(otv.ALPHABET, '0123456789ABCDEFGHJKMNPQRSTVWXYZ');
-    assert.equal(otv.CONTROLLER_URL, 'https://nikhildiwakar-bit.github.io/Portfolio/tv/');
+    assert.equal(otv.CONTROLLER_URL, 'https://fs-office-tv.up.railway.app/');
     assert.equal(otv.DEFAULT_RELAY, 'https://ntfy.sh');
     for (const f of ['normalizeCode', 'displayCode', 'deriveTopic', 'deriveKey', 'seal', 'sealText', 'open',
         'sealFile', 'b64url', 'unb64url', 'newId', 'parsePairFragment']) {

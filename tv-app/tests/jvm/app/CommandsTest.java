@@ -76,7 +76,7 @@ public final class CommandsTest {
         eq("", CastActivity.currentSession(), "no session on screen");
 
         System.out.println("-- receiver URL (must match tv/cast.js receiverUrl)");
-        String base = "https://nikhildiwakar-bit.github.io/Portfolio/tv/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
+        String base = "https://fs-office-tv.up.railway.app/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
         eq(base, CastActivity.receiverUrl("abcdefabcdef12", "7K3M9QX2TD", "https://ntfy.sh"), "default relay omitted");
         eq(base, CastActivity.receiverUrl("abcdefabcdef12", "7K3M9QX2TD", "https://ntfy.sh/"), "default relay with / omitted");
         eq(base, CastActivity.receiverUrl("abcdefabcdef12", "7K3M9QX2TD", null), "null relay omitted");

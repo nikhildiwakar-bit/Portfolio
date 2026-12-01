@@ -45,7 +45,7 @@ import java.util.Locale;
  * opened from the launcher (not when a shared screen closes and the home screen comes back).
  */
 public class MainActivity extends Activity {
-    static final String SITE = "nikhildiwakar-bit.github.io/Portfolio/tv";
+    static final String SITE = "fs-office-tv.up.railway.app";
     private static final long TICK_MS = 5000;
 
     /** The visible home screen, so services can ask it to update at once (e.g. Accessibility just connected). */

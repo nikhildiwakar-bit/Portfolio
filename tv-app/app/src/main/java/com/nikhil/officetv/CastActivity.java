@@ -58,7 +58,7 @@ import java.util.regex.Pattern;
  * the laptop's "Stop sharing", or the end of the stream closes it and returns to Office TV's home screen.
  */
 public class CastActivity extends Activity {
-    static final String RECEIVER_URL = "https://nikhildiwakar-bit.github.io/Portfolio/tv/receive.html";
+    static final String RECEIVER_URL = "https://fs-office-tv.up.railway.app/receive.html";
     static final String EXTRA_URL = "cast_url";
     static final String EXTRA_SESSION = "cast_session";
 
@@ -108,7 +108,7 @@ public class CastActivity extends Activity {
     // ---------- the receiver page from the app itself (no internet needed to open it) ----------
 
     /** Website files the app bundles (build.gradle copies ../tv/*.js and receive.html to assets/receiver/). */
-    static final String SITE_BASE = "https://nikhildiwakar-bit.github.io/Portfolio/tv/";
+    static final String SITE_BASE = "https://fs-office-tv.up.railway.app/";
     private static final String ASSET_DIR = "receiver";
     private static final Pattern IPV4 = Pattern.compile("(\\d{1,3}\\.){3}\\d{1,3}");
     private static final Pattern FILE_NAME = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]*");

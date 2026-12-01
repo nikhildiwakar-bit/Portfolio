@@ -10,7 +10,7 @@ import java.util.Locale;
 /** Pairing code helpers (PROTOCOL.md sections 1, 2, 7). Pure Java, safe on Android API 21. */
 public final class Pairing {
     public static final String ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    public static final String CONTROLLER_URL = "https://nikhildiwakar-bit.github.io/Portfolio/tv/";
+    public static final String CONTROLLER_URL = "https://fs-office-tv.up.railway.app/";
     public static final String DEFAULT_RELAY = "https://ntfy.sh";
     public static final int LENGTH = 10;
     /** Office TV 3.6+: a 4-digit code, new every time the app opens (PROTOCOL.md section 1). */

@@ -20,7 +20,7 @@ import java.util.Map;
 
 /** The phone QR code on the TV home screen, and the TV's address on the local network. */
 final class Qr {
-    static final String PHONE_PAGE = "https://nikhildiwakar-bit.github.io/Portfolio/tv/phone.html";
+    static final String PHONE_PAGE = "https://fs-office-tv.up.railway.app/phone.html";
 
     private Qr() {}
 

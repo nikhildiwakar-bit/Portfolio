@@ -139,7 +139,7 @@ function main() {
     try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
     if (!params) {
         show('This page shows a laptop screen on an office TV.',
-            'To share a screen, open nikhildiwakar-bit.github.io/Portfolio/tv on a laptop.');
+            'To share a screen, open fs-office-tv.up.railway.app on a laptop.');
         return;
     }
     if (typeof RTCPeerConnection !== 'function') {

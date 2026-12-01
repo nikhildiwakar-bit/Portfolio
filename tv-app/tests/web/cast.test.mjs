@@ -618,7 +618,7 @@ test('receiver page without parameters explains itself', async () => {
     const page = await open();
     await page.goto(E.web.url + '/tv/receive.html');
     assert.equal(await text(page, '#statusText'), 'This page shows a laptop screen on an office TV.');
-    assert.match(await text(page, '#statusSub'), /open nikhildiwakar-bit\.github\.io\/Portfolio\/tv on a laptop/);
+    assert.match(await text(page, '#statusSub'), /open fs-office-tv\.up\.railway\.app on a laptop/);
     await page.done();
 });
 

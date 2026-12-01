@@ -7,7 +7,7 @@ never needs the TV's IP address: both sides talk through a public pub/sub relay,
 random-looking text. The screen itself goes directly from the laptop's browser to the TV over WebRTC.
 
 ```
-Website on the laptop (https://nikhildiwakar-bit.github.io/Portfolio/tv/)
+Website on the laptop (https://fs-office-tv.up.railway.app/)
         │  POST encrypted command            ▲  SSE: encrypted ack
         ▼                                    │
      https://ntfy.sh/<topic>  ───────────────┘       (also carries the WebRTC offer/answer, §8)
@@ -139,7 +139,7 @@ Status object:
 
 ## 7. Pairing link (optional)
 
-`https://nikhildiwakar-bit.github.io/Portfolio/tv/#pair=<code>&name=<urlencoded TV name>`
+`https://fs-office-tv.up.railway.app/#pair=<code>&name=<urlencoded TV name>`
 (plus `&relay=<url>` if not the default). The code is in the URL fragment, so it is never sent to
 GitHub's servers. The TV app no longer shows this link or a QR code: people type the code shown on the TV.
 
@@ -157,7 +157,7 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
    carries every candidate (no trickle ICE).
 2. Laptop → TV command `{"cmd":"cast","args":{"action":"start","session":<random 16 chars>}}`.
 3. **TV app** opens `CastActivity` and loads
-   `https://nikhildiwakar-bit.github.io/Portfolio/tv/receive.html#s=<session>&code=<TV code>[&relay=<url>]`
+   `https://fs-office-tv.up.railway.app/receive.html#s=<session>&code=<TV code>[&relay=<url>]`
    (`relay` only when not the default; its value is URI-encoded). The URL is fixed in the app (the laptop
    cannot choose it). The fragment is never sent to a server; the page removes it from the address bar at
    once, and the WebView blocks all navigation, so the TV code never reaches another site. The only
@@ -251,7 +251,7 @@ not a TV, smallest width below 600 dp; debug builds default to TV). Source: `app
 MirrorProtocol.java` (pure Java, shared by both roles and by `tests/jvm/mirror/MirrorProtocolTest.java`).
 
 **QR code** on the TV home screen:
-`https://nikhildiwakar-bit.github.io/Portfolio/tv/phone.html#h=<TV IPv4>&p=<port>&k=<secret>&n=<TV name>`.
+`https://fs-office-tv.up.railway.app/phone.html#h=<TV IPv4>&p=<port>&k=<secret>&n=<TV name>`.
 `k` is the TV's random 32-byte phone secret, base64url without padding (43 chars); it is replaced together
 with the TV code (**New TV code**), which also ends a running phone session. The phone app handles that https
 link and `officetvphone://connect?h=…&p=…&k=…&n=…` (the website's fallback deep link) in `PhoneSendActivity`.

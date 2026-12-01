@@ -183,7 +183,7 @@ public final class MirrorProtocolTest {
         byte[] secret = bytes(32, 5);
         String k = MirrorProtocol.base64UrlEncode(secret);
         ok(k.length() == 43 && k.matches("[A-Za-z0-9_-]+"), "secret is 43 base64url chars");
-        String url = "https://nikhildiwakar-bit.github.io/Portfolio/tv/phone.html#h=192.168.1.20&p=47300&k=" + k
+        String url = "https://fs-office-tv.up.railway.app/phone.html#h=192.168.1.20&p=47300&k=" + k
                 + "&n=Conference%20Room%20%E2%80%93%203";
         MirrorProtocol.Link l = MirrorProtocol.Link.parse(url);
         ok(l != null && l.host.equals("192.168.1.20") && l.port == 47300 && Arrays.equals(l.secret, secret),
@@ -195,7 +195,7 @@ public final class MirrorProtocolTest {
         ok(MirrorProtocol.Link.parse(url.replace("p=47300", "p=70000")) == null, "port out of range");
         ok(MirrorProtocol.Link.parse(url.replace("k=" + k, "k=" + k.substring(3))) == null, "short secret");
         ok(MirrorProtocol.Link.parse(url.replace("h=192.168.1.20", "h=evil/host")) == null, "bad host");
-        ok(MirrorProtocol.Link.parse("https://nikhildiwakar-bit.github.io/Portfolio/tv/phone.html") == null, "no params");
+        ok(MirrorProtocol.Link.parse("https://fs-office-tv.up.railway.app/phone.html") == null, "no params");
         MirrorProtocol.Link noName = MirrorProtocol.Link.parse("officetvphone://connect?h=10.0.0.2&p=47301&k=" + k);
         ok(noName != null && noName.name.equals("Office TV"), "missing name defaults to Office TV");
     }

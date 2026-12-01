@@ -10,7 +10,7 @@ import {
 import { STEADY_FPS, steadyTrack } from './steady.js';
 import { DirectSender, FrameAssembler, directSupported, toBase64 } from './direct.js?v=6';
 
-export const RECEIVER_URL = 'https://nikhildiwakar-bit.github.io/Portfolio/tv/receive.html';
+export const RECEIVER_URL = 'https://fs-office-tv.up.railway.app/receive.html';
 export const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 /**
  * The school's TURN credentials service (tv-app/turn-worker, a Cloudflare Worker): short-lived TURN servers,

@@ -80,8 +80,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="nikhildiwakar-bit.github.io"
-                    android:path="/Portfolio/tv/phone.html" />
+                    android:host="fs-office-tv.up.railway.app"
+                    android:path="/phone.html" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

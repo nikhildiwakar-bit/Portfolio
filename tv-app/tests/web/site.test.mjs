@@ -59,7 +59,7 @@ test('home: one clean card; bad codes are explained without opening the picker o
     await page.fill('#code', '7K3M9');
     await page.press('#code', 'Enter');
     assert.equal(await text(page, '#codeErr'), 'Older TV codes have 10 letters and numbers. This one has 5.');
-    await page.fill('#code', 'https://nikhildiwakar-bit.github.io/Portfolio/tv/#pair=7K3M9');
+    await page.fill('#code', 'https://fs-office-tv.up.railway.app/#pair=7K3M9');
     await page.press('#code', 'Enter');
     assert.match(await text(page, '#codeErr'), /link is incomplete/);
 

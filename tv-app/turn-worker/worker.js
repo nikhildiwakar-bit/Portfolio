@@ -4,7 +4,7 @@
 // page and the TV only ever see credentials that expire after 8 hours. Media stays end-to-end encrypted
 // (DTLS-SRTP): the relay forwards packets it cannot read.
 
-const ALLOWED_ORIGINS = ['https://nikhildiwakar-bit.github.io'];
+const ALLOWED_ORIGINS = ['https://fs-office-tv.up.railway.app'];
 const TTL_S = 8 * 3600;
 const CACHE_S = 3600; // one set of credentials per hour is enough for everyone
 

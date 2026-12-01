@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../../turn-worker/worker.js';
 
-const ORIGIN = 'https://nikhildiwakar-bit.github.io';
+const ORIGIN = 'https://fs-office-tv.up.railway.app';
 const ENV = { TURN_KEY_ID: 'key1', TURN_KEY_API_TOKEN: 'secret-token' };
 const req = (path = '/ice', origin = ORIGIN, method = 'GET') =>
     new Request('https://otv-turn.example.workers.dev' + path, { method, headers: origin ? { Origin: origin } : {} });

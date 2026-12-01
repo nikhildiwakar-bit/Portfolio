@@ -125,12 +125,12 @@ test('a realistic offer with all ICE candidates fits in one relay message', asyn
 
 test('receiver URL keeps the pairing code in the fragment only', () => {
     const u = receiverUrl({ session: SESSION, code: CODE, relay: 'https://ntfy.sh' });
-    assert.equal(u, 'https://nikhildiwakar-bit.github.io/Portfolio/tv/receive.html#s=' + SESSION + '&code=' + CODE);
+    assert.equal(u, 'https://fs-office-tv.up.railway.app/receive.html#s=' + SESSION + '&code=' + CODE);
     assert.equal(new URL(u).search, '');
     assert.deepEqual(parseReceiverFragment(new URL(u).hash), { session: SESSION, code: CODE, relay: 'https://ntfy.sh', ip: '' });
     // The TV's LAN address (Office TV 3.6+), for its answer's candidates and the same-network check.
     const withIp = receiverUrl({ session: SESSION, code: '0427', ip: '192.168.1.40' });
-    assert.equal(withIp, 'https://nikhildiwakar-bit.github.io/Portfolio/tv/receive.html#s=' + SESSION + '&code=0427&ip=192.168.1.40');
+    assert.equal(withIp, 'https://fs-office-tv.up.railway.app/receive.html#s=' + SESSION + '&code=0427&ip=192.168.1.40');
     assert.deepEqual(parseReceiverFragment(new URL(withIp).hash), { session: SESSION, code: '0427', relay: 'https://ntfy.sh', ip: '192.168.1.40' });
     assert.equal(parseReceiverFragment('#s=' + SESSION + '&code=0427&ip=999.1.1.1').ip, '', 'not an IPv4 address');
     assert.equal(parseReceiverFragment('#s=' + SESSION + '&code=0427&ip=fe80::1').ip, '');

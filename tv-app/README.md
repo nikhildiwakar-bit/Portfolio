@@ -4,12 +4,12 @@ Show your laptop screen on the office TV, like a Chromecast, without cables, ada
 
 ```
 Laptop, Chromebook or MacBook                     Office TV (Android)
-  browser: nikhildiwakar-bit.github.io/Portfolio/tv   Office TV app
+  browser: fs-office-tv.up.railway.app   Office TV app
   enter the TV code, pick what to share  ─────────▶  your screen, full size, with sound
 ```
 
 1. Install the **Office TV** app on the TV once (below). The TV shows a code such as `7K3M9-QX2TD`.
-2. On the laptop, open **nikhildiwakar-bit.github.io/Portfolio/tv** and enter the code.
+2. On the laptop, open **fs-office-tv.up.railway.app** and enter the code.
 3. The browser asks what to share (a tab, a window or the whole screen). Pick one and it appears on the TV.
    Next time, the website remembers the TV: one click on **Share my screen**.
 4. Stop from the laptop (the browser's "Stop sharing" bar), or press **Back** on the TV remote.
@@ -40,7 +40,7 @@ iPhones are not supported.
 ## Install on the TV
 
 1. Download the APK (no login needed):
-   **https://github.com/nikhildiwakar-bit/Portfolio/releases/download/tv-app-latest/OfficeTV.apk**
+   **https://github.com/pradipkalsariya-byte/Portfolio/releases/download/tv-app-latest/OfficeTV.apk**
    Open the link in the TV's browser, or download it on a PC and copy it to a USB stick.
 2. Open the file with the TV's file manager and choose **Install**. If Android asks, allow installing from
    this source.
