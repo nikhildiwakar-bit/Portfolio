@@ -204,11 +204,12 @@ test('channel reports relay limits', async () => {
 
 test('getDisplayMedia options: native resolution (ideal 1440p, up to 4K) at 60 fps, audio on the TV only, own tab excluded, tab switching allowed', async () => {
     const o = displayMediaOptions();
-    assert.deepEqual(o.video, { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 60, max: 60 } });
+    assert.deepEqual(o.video, { displaySurface: 'browser', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 60, max: 60 } });
     assert.deepEqual(o.audio, { suppressLocalAudioPlayback: true }, 'a shared tab is silent on the laptop and plays on the TV');
     assert.equal(o.selfBrowserSurface, 'exclude');
     assert.equal(o.surfaceSwitching, 'include');
     assert.equal(o.systemAudio, 'include');
+    assert.equal(o.windowAudio, 'system', 'a shared window carries the system sound (Chrome 141+)');
     assert.notEqual(displayMediaOptions(), o, 'a fresh object each time');
     const calls = [];
     const stream = { id: 's' };

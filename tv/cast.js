@@ -146,14 +146,18 @@ function networkError() {
  * suppressLocalAudioPlayback (Chrome 109+): a shared tab goes silent on the laptop and plays on the TV only,
  * so the room never hears it twice from two places. (System audio of an entire screen cannot be muted
  * locally; browsers without the constraint ignore it.)
+ * Sound to the TV by default: displaySurface 'browser' opens Chrome's picker on the "Chrome tab" pane, whose
+ * "Also share tab audio" switch is on by default; windowAudio 'system' (Chrome 141+) lets a shared window carry
+ * the system sound too. Browsers without these options ignore them.
  */
 export function displayMediaOptions() {
     return {
-        video: { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: MAX_FPS, max: MAX_FPS } },
+        video: { displaySurface: 'browser', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: MAX_FPS, max: MAX_FPS } },
         audio: { suppressLocalAudioPlayback: true },
         selfBrowserSurface: 'exclude',
         surfaceSwitching: 'include',
         systemAudio: 'include',
+        windowAudio: 'system',
     };
 }
 

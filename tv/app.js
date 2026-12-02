@@ -7,7 +7,7 @@
 // each time. Nothing talks to the relay until Share screen is pressed, and the relay connection is closed
 // again when sharing ends.
 import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, normalizeCode, normalizeRelay, parsePairFragment } from './otv.js?v=4';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=14';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=15';
 
 const $ = id => document.getElementById(id);
 const INFO_KEY = 'officetv.info';
@@ -168,9 +168,12 @@ function tvName(s) {
  * getDisplayMedia is the very first call, so the browser still sees the user gesture. Key derivation and
  * the relay connections then run while the picker is open.
  */
-function share(code, relay) {
-    if (state.session || state.unsupported) return;
-    const picked = captureScreen();
+function share(code, relay, picked) {
+    if (state.session || state.unsupported) {
+        if (picked) picked.then(stopStream, () => {});
+        return;
+    }
+    if (!picked) picked = captureScreen();
     const link = new TvLink({ code, relay });
     link.ready(8000).catch(() => {});
     const s = { code, relay, link, phase: 'picking', sender: null, stream: null, clickedAt: Date.now(), startedAt: 0 };
@@ -418,7 +421,7 @@ function renderButton() {
 function soundStatus(stream) {
     const a = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
     if (!a) {
-        return { on: false, text: 'No sound is shared. To play sound on the TV, stop and share a Chrome tab with “Also share tab audio” on.' };
+        return { on: false, text: 'No sound is going to the TV. Click “Share again with sound”, pick the Chrome tab and keep “Also share tab audio” on.' };
     }
     const v = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
     let surface = '';
@@ -442,6 +445,30 @@ function renderSound(s) {
     $('soundNote').classList.toggle('off', !st.on);
     $('soundIcon').setAttribute('href', st.on ? '#i-sound' : '#i-mute');
     $('soundText').textContent = st.text;
+    $('soundBtn').hidden = st.on;
+}
+
+/**
+ * "Share again with sound": the picker opens straight from this click (user gesture). Only once something is
+ * picked does the current share end and a new one start with the new stream, same TV code; cancelling the
+ * picker keeps the current share running.
+ */
+function reshareWithSound() {
+    const old = state.session;
+    if (!old || old.phase === 'picking') return;
+    const picked = captureScreen();
+    $('soundBtn').disabled = true;
+    $('soundBtnLabel').textContent = 'Choose what to share…';
+    const done = () => {
+        $('soundBtn').disabled = false;
+        $('soundBtnLabel').textContent = 'Share again with sound';
+    };
+    picked.then(stream => {
+        done();
+        if (state.session !== old) { stopStream(stream); return; }
+        stopSharing('user');
+        share(old.code, old.relay, Promise.resolve(stream));
+    }, () => { done(); });
 }
 
 function render() {
@@ -544,6 +571,7 @@ function wire() {
     $('shareForm').addEventListener('submit', onSubmit);
     $('code').addEventListener('input', onCodeInput);
     $('stopBtn').addEventListener('click', () => stopSharing('user'));
+    $('soundBtn').addEventListener('click', reshareWithSound);
     $('connToggle').addEventListener('click', toggleInfo);
     // Closing or leaving the tab stops sharing (the TV hears it over the data channel).
     window.addEventListener('pagehide', () => stopSharing('page'));

@@ -171,7 +171,11 @@ body.is-live .stage { display: grid; grid-template-columns: minmax(0, 1fr); alig
 .live .fine { text-align: left; margin-top: 16px; }
 .sound { display: flex; align-items: flex-start; gap: 10px; margin: 18px 0 0; font-size: .93rem; color: var(--text); }
 .sound .ic { width: 18px; height: 18px; margin-top: 2px; color: var(--accent-ink); }
-.sound.off .ic { color: var(--muted); }
+.sound.off .ic { color: var(--warn); }
+.sound.off { flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 12px; font-weight: 600; }
+.sound.off span { flex: 1 1 220px; }
+.btn-sound { background: var(--accent); color: var(--on-accent); margin-top: 2px; }
+.btn-sound:hover:not(:disabled) { background: var(--accent-hover); }
 
 /* connection info (while sharing) */
 .conn { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--border); font-size: .88rem; color: var(--muted); min-width: 0; }
@@ -278,7 +282,7 @@ footer .ic { width: 16px; height: 16px; }
           <div class="live-actions">
             <button class="btn btn-stop" type="button" id="stopBtn"><svg class="ic" style="fill:currentColor;stroke:none"><use href="#i-stop"/></svg><span id="stopLabel">Stop sharing</span></button>
           </div>
-          <p class="sound" id="soundNote" role="status" hidden><svg class="ic"><use id="soundIcon" href="#i-sound"/></svg><span id="soundText"></span></p>
+          <p class="sound" id="soundNote" role="status" hidden><svg class="ic"><use id="soundIcon" href="#i-sound"/></svg><span id="soundText"></span><button class="btn btn-sound" type="button" id="soundBtn" hidden><svg class="ic"><use href="#i-sound"/></svg><span id="soundBtnLabel">Share again with sound</span></button></p>
           <p class="fine">Keep this tab open while you share. Closing it stops sharing.</p>
           <div class="conn" id="connInfo" hidden>
             <button class="conn-toggle" type="button" id="connToggle" aria-expanded="false" aria-controls="connDetails"><svg class="ic"><use href="#i-chevron"/></svg>Connection info</button>
@@ -310,6 +314,6 @@ footer .ic { width: 16px; height: 16px; }
     <span>End-to-end encrypted. Your screen goes straight from this browser to the TV.</span>
   </footer>
 </div>
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>

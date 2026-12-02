@@ -27,7 +27,7 @@ const receiverClosed = p => until(() => p.evaluate(() => window.__closed >= 1 &&
 const SOUND_TEXTS = [
     'Sound plays on the TV only.',
     'Sound plays on the TV. Lower the laptop volume if you hear the sound twice.',
-    'No sound is shared. To play sound on the TV, stop and share a Chrome tab with “Also share tab audio” on.',
+    'No sound is going to the TV. Click “Share again with sound”, pick the Chrome tab and keep “Also share tab audio” on.',
 ];
 
 /** Opens the site and shares to `code` (typed, then Enter or the button). */
@@ -65,7 +65,7 @@ test('a 4-digit code: one click shares with TV-only sound; the TV plays a steady
     const gdm = await sender.evaluate(() => window.__gdm.calls);
     assert.ok(gdm.length >= 1);
     assert.equal(gdm[0].active, true, 'still inside the user gesture');
-    assert.deepEqual(gdm[0].options.video, { width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 60, max: 60 } });
+    assert.deepEqual(gdm[0].options.video, { displaySurface: 'browser', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 60, max: 60 } });
     assert.deepEqual(gdm[0].options.audio, { suppressLocalAudioPlayback: true }, 'a shared tab is silent on the laptop');
     assert.equal(gdm[0].options.selfBrowserSurface, 'exclude');
     assert.equal(gdm[0].options.surfaceSwitching, 'include');
@@ -246,7 +246,12 @@ test('connection info: codec, resolution and ~30 fps from getStats; the TV\'s nu
     const row = k => text(sender, '#connRows [data-k="' + k + '"] dd');
     await until(async () => /bps/.test(await row('bitrate')) && /fps decoded/.test(await row('tvfps')), 8000, 'details filled in');
     assert.match(await row('codec'), /^(VP8 \(video\/VP8\)|H\.264 \(video\/H264\))$/);
-    await until(async () => /^1280 x 720 \(captured \d+ x \d+\)$/.test(await row('res')), 8000,
+    // The picker opens on the Chrome-tab pane (displaySurface 'browser'), so the test browser captures this
+    // 1366 x 768 tab: scaled to fit the 1280 x 720 TV with its own shape kept (1277 x 718).
+    await until(async () => {
+        const m = /^(\d+) x (\d+) \(captured \d+ x \d+\)$/.exec(await row('res'));
+        return !!m && +m[1] <= 1280 && +m[2] <= 720 && (+m[1] === 1280 || +m[2] === 720 || (+m[1] >= 1270 && +m[2] >= 714));
+    }, 8000,
         'sent at the TV screen size (1280 x 720 window), captured at full size');
     // ~30 fps (the software encoder on a slow test machine may manage a little less at 2560 x 1440).
     const fps = await until(async () => { const m = /^(\d+) fps$/.exec(await row('fps')); return m && +m[1] >= 15 && +m[1]; }, 10000, 'frame rate sent ~30 fps');
