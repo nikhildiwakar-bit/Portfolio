@@ -177,6 +177,19 @@ body.is-live .stage { display: grid; grid-template-columns: minmax(0, 1fr); alig
 .btn-sound { background: var(--accent); color: var(--on-accent); margin-top: 2px; }
 .btn-sound:hover:not(:disabled) { background: var(--accent-hover); }
 
+/* the TV's camera (while sharing) */
+.cam { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: .93rem; }
+.cam.off { border-color: var(--warn); }
+.cam-line { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 10px; color: var(--text); }
+.cam-line .ic { width: 18px; height: 18px; margin-top: 2px; flex: none; color: var(--accent-ink); }
+.cam.off .cam-line { font-weight: 600; }
+.cam.off .cam-line .ic { color: var(--warn); }
+.cam-preview { display: block; width: 100%; max-width: 320px; aspect-ratio: 16 / 9; margin: 0 0 10px; border-radius: 10px; background: #000; object-fit: cover; }
+.cam-preview[hidden] { display: none; }
+.cam-how { margin: 10px 0 0; color: var(--muted); font-size: .88rem; }
+.help-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.help-links .btn { text-decoration: none; }
+
 /* connection info (while sharing) */
 .conn { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--border); font-size: .88rem; color: var(--muted); min-width: 0; }
 .conn-toggle {
@@ -227,6 +240,7 @@ footer .ic { width: 16px; height: 16px; }
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
 </svg>
 
@@ -283,6 +297,13 @@ footer .ic { width: 16px; height: 16px; }
             <button class="btn btn-stop" type="button" id="stopBtn"><svg class="ic" style="fill:currentColor;stroke:none"><use href="#i-stop"/></svg><span id="stopLabel">Stop sharing</span></button>
           </div>
           <p class="sound" id="soundNote" role="status" hidden><svg class="ic"><use id="soundIcon" href="#i-sound"/></svg><span id="soundText"></span><button class="btn btn-sound" type="button" id="soundBtn" hidden><svg class="ic"><use href="#i-sound"/></svg><span id="soundBtnLabel">Share again with sound</span></button></p>
+          <div class="cam" id="camPanel" hidden>
+            <p class="cam-line"><svg class="ic"><use href="#i-camera"/></svg><span id="camText" role="status"></span></p>
+            <video id="camPreview" class="cam-preview" muted autoplay playsinline disablepictureinpicture aria-label="The TV camera" hidden></video>
+            <button class="btn btn-sound" type="button" id="camBtn"><svg class="ic"><use href="#i-camera"/></svg><span id="camBtnLabel">Turn on TV camera</span></button>
+            <p class="cam-how" id="camHow" hidden>In the meeting, open the camera settings and choose <b>Office TV camera</b>. The TV camera turns on by itself.</p>
+            <p class="cam-how" id="camGet">To use it in a meeting, add the Office TV Camera extension to Chrome once (see “TV camera in a meeting” under Help).</p>
+          </div>
           <p class="fine">Keep this tab open while you share. Closing it stops sharing.</p>
           <div class="conn" id="connInfo" hidden>
             <button class="conn-toggle" type="button" id="connToggle" aria-expanded="false" aria-controls="connDetails"><svg class="ic"><use href="#i-chevron"/></svg>Connection info</button>
@@ -305,6 +326,7 @@ footer .ic { width: 16px; height: 16px; }
       <div><h3>No TV answered?</h3><p>Type the code the TV shows right now. It changes every time Office TV opens on the TV.</p></div>
       <div><h3>Same Wi-Fi</h3><p>Connect the laptop to the same Wi-Fi as the TV. The picture goes straight from the laptop to the TV.</p></div>
       <div><h3>Sound on the TV</h3><p>Share a Chrome tab with “Also share tab audio” on. The sound plays on the TV only, not on the laptop.</p></div>
+      <div id="camera"><h3>TV camera in a meeting</h3><p>If the TV has a camera, your Google Meet, Zoom or Teams call can use it while you share. Add the Office TV Camera extension to Chrome once: unzip it, open <b>chrome://extensions</b>, turn on Developer mode and choose <b>Load unpacked</b>. Then pick <b>Office TV camera</b> in the meeting’s camera settings.</p><p class="help-links"><a class="btn btn-sound" id="camZip" href="camera-extension.zip" download>Download the extension</a> <a class="btn btn-sound" id="camTest" href="camera-test.html" target="_blank" rel="noopener">Test the TV camera</a></p></div>
       <div><h3>First time on a Mac?</h3><p>macOS may ask you to allow Screen Recording for your browser in System Settings. Allow it, then reopen the browser.</p></div>
     </div>
   </section>
@@ -314,6 +336,6 @@ footer .ic { width: 16px; height: 16px; }
     <span>End-to-end encrypted. Your screen goes straight from this browser to the TV.</span>
   </footer>
 </div>
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>

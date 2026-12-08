@@ -3,7 +3,7 @@
 // itself, so it opens without the internet). The fragment never leaves the device; it is removed from the
 // address bar right away. `ip` lets the laptop reach the TV's real address at once and, for 4-digit codes,
 // limits sharing to laptops on the same network. See PROTOCOL.md section 8.
-import { CastReceiver, parseReceiverFragment } from './cast.js?v=15';
+import { CastReceiver, parseReceiverFragment } from './cast.js?v=16';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -32,6 +32,7 @@ const END_SUB = { network: 'Connect the laptop to the same Wi-Fi as this TV, the
 
 function finish(reason) {
     closeGuest(false);
+    $('cam').hidden = true;
     video.srcObject = null;
     note('');
     $('sound').hidden = true;
@@ -158,6 +159,7 @@ function main() {
         extraStats: frameStats,
         video: window.OfficeTvVideo || null, // Office TV 3.7+: the laptop's stream decoded by the TV's hardware
         approve: askGuest,                    // Office TV 4.3+: a laptop on another network may share once allowed
+        oncamera: s => { $('cam').hidden = s !== 'on'; }, // Office TV 4.4+: the TV camera goes to the laptop's meeting
     }));
     window.__otvCast = rx; // for tests
     document.addEventListener('keydown', unmute);

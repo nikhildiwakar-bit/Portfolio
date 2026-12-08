@@ -282,8 +282,67 @@ export function readControl(data) {
     if (typeof data !== 'string' || data.length > 2048 || data[0] !== '{') return null;
     let m;
     try { m = JSON.parse(data); } catch (e) { return null; }
-    if (!m || (m.type !== 'native' && m.type !== 'keyframe' && m.type !== 'video' && m.type !== 'guest')) return null;
+    if (!m || (m.type !== 'native' && m.type !== 'keyframe' && m.type !== 'video' && m.type !== 'guest' && m.type !== 'camera')) return null;
     return m;
+}
+
+// ---------- the TV's camera, for the laptop's video meetings ----------
+
+/**
+ * The laptop's offer carries one extra receive-only video line: the slot the TV may send its camera on (Office TV
+ * 4.4+). Returns that line's mid, or null when the offer has none (an older website).
+ */
+export function cameraMid(sdp) {
+    const parts = String(sdp || '').split(/\r?\n(?=m=)/);
+    for (const p of parts) {
+        if (!/^m=video /.test(p) || !/\r?\na=recvonly\b/.test(p)) continue;
+        const mid = /\r?\na=mid:(\S+)/.exec(p);
+        if (mid) return mid[1];
+    }
+    return null;
+}
+
+/**
+ * A 'camera' message on the 'otv' data channel, or null. Unlike readControl() it may carry a session description
+ * (the camera line is negotiated over the data channel, not the relay), so it allows up to 64 KB.
+ */
+export function readCameraMessage(data) {
+    if (typeof data !== 'string' || data.length > 65536 || data.indexOf('{"type":"camera"') !== 0) return null;
+    let m;
+    try { m = JSON.parse(data); } catch (e) { return null; }
+    if (!m || m.type !== 'camera' || (m.sdp !== undefined && typeof m.sdp !== 'string')) return null;
+    return m;
+}
+
+/** The TV camera's resolution: enough for a meeting, light enough for the TV's encoder. */
+export const CAMERA_CONSTRAINTS = { audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } };
+
+/**
+ * The camera's encoder: full resolution from the first second (fewer frames while the connection ramps up, never a
+ * blurry 320x180 start), at most 2.5 Mbps and 30 fps. Best effort; older engines keep their defaults.
+ */
+export async function tuneCameraSender(sender) {
+    if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') return false;
+    try {
+        const p = sender.getParameters();
+        if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        p.encodings[0].maxBitrate = 2500000;
+        p.encodings[0].maxFramerate = 30;
+        p.degradationPreference = 'maintain-resolution';
+        await sender.setParameters(p);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/** The message the laptop shows when the TV camera could not start (by the getUserMedia error name). */
+export function cameraProblem(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'The TV did not allow Office TV to use its camera. On the TV, choose “Allow” when it asks, then try again.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError' || n === 'DevicesNotFoundError') return 'No camera was found on the TV. Check that the camera is plugged in.';
+    if (n === 'NotReadableError' || n === 'TrackStartError') return 'The TV camera is busy in another app. Close that app on the TV, then try again.';
+    return 'The TV camera could not start.';
 }
 
 /**
@@ -953,7 +1012,7 @@ const SENDER_LIVE = ['starting', 'waiting', 'connecting', 'sharing', 'reconnecti
  */
 export class CastSender {
     constructor({
-        link, RTCPeerConnection: PC, onstate, window: w,
+        link, RTCPeerConnection: PC, onstate, oncamera, window: w,
         ackTimeoutMs = 20000, answerTimeoutMs = 30000, connectTimeoutMs = 20000, dropMs = 3000, reconnectTimeoutMs = 12000,
         lostMs = 90000, repeatMs = 2000, iceUrl, fetch: fetchIce,
     } = {}) {
@@ -995,6 +1054,10 @@ export class CastSender {
         this.short = false;      // a 4-digit code: MQTT signaling, offer before the ack (see above)
         this.answered = false;   // the receiver's answer arrived
         this.steady = null;      // steadyTrack() wrapper of the video track, or null (original track sent)
+        this.oncamera = oncamera || null;
+        // The TV's camera: has = the TV has one (it says so once connected), on = it is sending, stream = its picture.
+        this.camera = { has: false, on: false, busy: false, stream: null, msg: '' };
+        this.cameraTransceiver = null;
     }
 
     get active() {
@@ -1092,6 +1155,8 @@ export class CastSender {
             if (e.data === 'bye') { this.stop('tv'); return; }
             if (e.data === 'bye:network') { this._fail(networkError(), false); return; }
             if (e.data === 'bye:denied') { this._fail(deniedError(), false); return; }
+            const cam = readCameraMessage(e.data);
+            if (cam) { this._onCamera(cam); return; }
             const ctl = readControl(e.data);
             if (ctl) { this._onControl(ctl); return; }
             const st = readReceiverMessage(e.data);
@@ -1181,6 +1246,7 @@ export class CastSender {
     // ---------- direct video (direct.js): the TV app decodes the laptop's own stream natively ----------
 
     _onControl(m) {
+        if (m.type === 'camera') { this._onCamera(m); return; }
         if (m.type === 'guest') {
             // Another network: the TV asks the person in front of it first (the same check number on both screens).
             if (m.state === 'waiting' && this.state === 'sharing') {
@@ -1202,6 +1268,87 @@ export class CastSender {
         } else if (m.type === 'keyframe' && this.direct) {
             this.direct.requestKey();
         }
+    }
+
+    // ---------- the TV's camera ----------
+
+    /**
+     * A receive-only video line, added the first time the camera is turned on: the TV sends its camera there.
+     * Its offer and answer go over the data channel, so a share that never uses the camera costs nothing.
+     */
+    _cameraSlot(pc) {
+        if (typeof pc.addTransceiver !== 'function') return;
+        let tr = null;
+        try { tr = pc.addTransceiver('video', { direction: 'recvonly' }); } catch (e) { return; }
+        this.cameraTransceiver = tr;
+        // Only H.264 (what a TV encodes in hardware) and VP8 for the camera: a short line keeps the offer small.
+        try {
+            const R = this._w.RTCRtpReceiver;
+            const caps = R && typeof R.getCapabilities === 'function' && R.getCapabilities('video');
+            if (caps && Array.isArray(caps.codecs) && typeof tr.setCodecPreferences === 'function') {
+                const pick = caps.codecs.filter(c => {
+                    const m = String(c && c.mimeType).toLowerCase();
+                    const f = (c && c.sdpFmtpLine) || '';
+                    return m === 'video/vp8' || (m === 'video/h264' && /packetization-mode=1/.test(f) && /profile-level-id=42e01f/i.test(f));
+                });
+                if (pick.length) tr.setCodecPreferences(receiverCodecOrder(pick));
+            }
+        } catch (e) { /* the browser's full list */ }
+        pc.addEventListener('track', e => {
+            if (e.transceiver !== tr || !e.track) return;
+            const MS = this._w.MediaStream || globalThis.MediaStream;
+            this.camera.stream = typeof MS === 'function' ? new MS([e.track]) : null;
+            this._cameraChanged();
+        });
+    }
+
+    _onCamera(m) {
+        const c = this.camera;
+        if (m.state === 'answer') {
+            const pc = this.pc;
+            if (pc && typeof m.sdp === 'string' && pc.signalingState === 'have-local-offer') {
+                pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => this._onCamera({ type: 'camera', state: 'error' }));
+            }
+            return;
+        }
+        if (m.state === 'available') c.has = m.has === true;
+        else if (m.state === 'on') { c.has = true; c.on = true; c.busy = false; c.msg = ''; }
+        else if (m.state === 'off') { c.on = false; c.busy = false; }
+        else if (m.state === 'error') {
+            c.on = false;
+            c.busy = false;
+            c.msg = typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 240) : 'The TV camera could not start.';
+        } else return;
+        this._cameraChanged();
+    }
+
+    _cameraChanged() {
+        if (typeof this.oncamera === 'function') {
+            try { this.oncamera(this.camera); } catch (e) { /* UI errors must not break sharing */ }
+        }
+    }
+
+    /** Asks the TV to turn its camera on or off. The answer comes back as a 'camera' control (oncamera). */
+    setCamera(on) {
+        if (!this.dc || this.dc.readyState !== 'open' || !this.pc || !this.camera.has) return false;
+        if (on && !this.camera.on) { this.camera.busy = true; this.camera.msg = ''; this._cameraChanged(); }
+        if (on && !this.cameraTransceiver) {
+            this._cameraOffer().catch(() => this._onCamera({ type: 'camera', state: 'error', msg: 'The TV camera could not connect. Please try again.' }));
+            return true;
+        }
+        this._control({ type: 'camera', on: !!on });
+        return true;
+    }
+
+    /** First use: the camera line's offer, with the request to turn the camera on, over the data channel. */
+    async _cameraOffer() {
+        const pc = this.pc;
+        if (!pc || pc.signalingState !== 'stable') throw new Error('busy');
+        this._cameraSlot(pc);
+        if (!this.cameraTransceiver) throw new Error('no camera line');
+        await pc.setLocalDescription(await pc.createOffer());
+        if (this.pc !== pc) return;
+        this._control({ type: 'camera', on: true, sdp: pc.localDescription.sdp });
     }
 
     /** A control message to the TV over the 'otv' channel. */
@@ -1556,6 +1703,11 @@ export class CastSender {
         if (this.direct) { this.direct.stop(); this.direct = null; }
         if (this.stream) for (const t of this.stream.getTracks()) { try { t.stop(); } catch (e) { /* ignore */ } }
         if (this.channel) this.channel.close();
+        const cam = this.camera;
+        if (cam && (cam.has || cam.on || cam.stream)) {
+            this.camera = { has: false, on: false, busy: false, stream: null, msg: '' };
+            this._cameraChanged();
+        }
     }
 
     /**
@@ -1626,9 +1778,14 @@ export class CastReceiver {
     constructor({
         code, relay, session, ip = '', RTCPeerConnection: PC, fetch: fetchFn, EventSource: ES, WebSocket: WS, brokers, repeatMs,
         offerTimeoutMs = 90000, graceMs = 120000, statsMs = STATS_MS, extraStats = null, onstate, ontrack, onend, window: w, video = null,
-        approve = null, approveMs = 90000, iceServers = null,
+        approve = null, approveMs = 90000, iceServers = null, oncamera = null,
     } = {}) {
         this._w = w || globalThis;
+        // The TV's camera (Office TV 4.4+): sent on the offer's receive-only video line, only while the laptop asks.
+        this.oncamera = typeof oncamera === 'function' ? oncamera : null;
+        this.camTransceiver = null;
+        this.camTrack = null;
+        this._camBusy = false;
         // The TV's LAN address (receiver URL ip=): added to the answer next to the hidden .local candidates, and
         // for 4-digit codes only a laptop on this network may share (sameNetworkAddress, checked once connected).
         this.ip = validLanIp(ip);
@@ -1809,6 +1966,7 @@ export class CastReceiver {
         this._media = null;
         if (m) this._show(m[0], m[1]);
         this._helloNative(); // direct video only once the laptop may be shown
+        this._helloCamera();
     }
 
     /**
@@ -1866,11 +2024,14 @@ export class CastReceiver {
         this.dc = dc;
         dc.addEventListener('message', m => {
             if (m.data === 'bye') { this._byLaptop = true; this.end('stopped'); return; }
+            const cam = readCameraMessage(m.data);
+            if (cam) { this._onCameraControl(cam); return; }
             const ctl = readControl(m.data);
             if (ctl && ctl.type === 'video') this._onVideoControl(ctl);
         });
-        // Tell the laptop this TV can show its own stream through the hardware decoder (direct video).
-        const hello = () => { this._flushControl(); this._helloNative(); };
+        // Tell the laptop this TV can show its own stream through the hardware decoder (direct video), and
+        // whether it has a camera.
+        const hello = () => { this._flushControl(); this._helloNative(); this._helloCamera(); };
         if (dc.readyState === 'open') hello();
         else dc.addEventListener('open', hello);
         // The laptop closed the connection (tab closed, sharing stopped). A close while the network is down is the
@@ -1883,6 +2044,99 @@ export class CastReceiver {
         });
         if (dc.readyState === 'open') this._startStats();
         else dc.addEventListener('open', () => this._startStats());
+    }
+
+    // ---------- the TV's camera, sent to the laptop for its video meetings ----------
+
+    /** The laptop's receive-only video line becomes send-only in the answer: the camera's slot (no track yet). */
+    _cameraSlot(pc, sdp) {
+        const mid = cameraMid(sdp);
+        const md = this._w.navigator && this._w.navigator.mediaDevices;
+        if (mid === null || typeof pc.getTransceivers !== 'function' || !md || typeof md.getUserMedia !== 'function') return;
+        const tr = pc.getTransceivers().find(t => t && t.mid === mid);
+        if (!tr) return;
+        try { tr.direction = 'sendonly'; this.camTransceiver = tr; } catch (e) { /* no camera this session */ }
+    }
+
+    /** Tells the laptop whether this TV has a camera (not before the network check or the guest's OK). */
+    async _helloCamera() {
+        const md0 = this._w.navigator && this._w.navigator.mediaDevices;
+        if (!md0 || typeof md0.getUserMedia !== 'function' || this._camHello) return;
+        if (this.lanOnly && !this.lanChecked) return;
+        if (!this.dc || this.dc.readyState !== 'open') return;
+        this._camHello = true;
+        let has = false;
+        try {
+            const md = this._w.navigator.mediaDevices;
+            const list = typeof md.enumerateDevices === 'function' ? await md.enumerateDevices() : [];
+            has = list.some(d => d && d.kind === 'videoinput');
+        } catch (e) { has = false; }
+        this._sendControl({ type: 'camera', state: 'available', has });
+    }
+
+    async _onCameraControl(m) {
+        if ((this.lanOnly && !this.lanChecked) || this.state === 'ended' || !this.pc) return;
+        if (m.state) return; // the TV's own messages
+        if (typeof m.sdp === 'string') {
+            try {
+                await this._cameraAnswer(m.sdp);
+            } catch (e) {
+                this._sendControl({ type: 'camera', state: 'error', msg: 'The TV camera could not connect. Please try again.' });
+                return;
+            }
+        }
+        if (!this.camTransceiver) return;
+        if (m.on) this._cameraOn();
+        else this._cameraOff(true);
+    }
+
+    /** The laptop's camera-line offer (data channel): answer it with the slot send-only. */
+    async _cameraAnswer(sdp) {
+        const pc = this.pc;
+        await pc.setRemoteDescription({ type: 'offer', sdp });
+        this._cameraSlot(pc, sdp);
+        await pc.setLocalDescription(await pc.createAnswer());
+        if (this.pc !== pc || this.state === 'ended') return;
+        this._sendControl({ type: 'camera', state: 'answer', sdp: pc.localDescription.sdp });
+    }
+
+    async _cameraOn() {
+        if (this.camTrack) { this._sendControl({ type: 'camera', state: 'on' }); return; }
+        if (this._camBusy) return;
+        this._camBusy = true;
+        try {
+            const s = await this._w.navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+            const t = s && s.getVideoTracks()[0];
+            if (!t) throw Object.assign(new Error('no camera'), { name: 'NotFoundError' });
+            if (this.state === 'ended' || !this.camTransceiver) { t.stop(); return; }
+            await this.camTransceiver.sender.replaceTrack(t);
+            await tuneCameraSender(this.camTransceiver.sender);
+            this.camTrack = t;
+            t.addEventListener('ended', () => { if (this.camTrack === t) this._cameraOff(true); });
+            this._sendControl({ type: 'camera', state: 'on' });
+            this._cameraState('on');
+            if (this._log) this._log('camera-on', (t.getSettings && JSON.stringify(t.getSettings())) || '');
+        } catch (e) {
+            this._sendControl({ type: 'camera', state: 'error', msg: cameraProblem(e) });
+            this._cameraState('off');
+        } finally {
+            this._camBusy = false;
+        }
+    }
+
+    /** Stops the camera (the light goes off) and empties its slot. tell: answer the laptop. */
+    _cameraOff(tell) {
+        const t = this.camTrack;
+        this.camTrack = null;
+        if (t) { try { t.stop(); } catch (e) { /* ignore */ } }
+        const tr = this.camTransceiver;
+        if (t && tr && this.pc) { try { tr.sender.replaceTrack(null).catch(() => {}); } catch (e) { /* closing */ } }
+        if (tell) this._sendControl({ type: 'camera', state: 'off' });
+        if (t) this._cameraState('off');
+    }
+
+    _cameraState(s) {
+        if (this.oncamera) { try { this.oncamera(s); } catch (e) { /* ignore */ } }
     }
 
     // ---------- direct video: the laptop's own stream, decoded by the TV app (direct.js) ----------
@@ -2087,6 +2341,7 @@ export class CastReceiver {
         clearInterval(this._statsTimer);
         this._statsTimer = null;
         this._stopNative();
+        this._cameraOff(false);
         // Tell the laptop at once (it otherwise keeps trying to reconnect), over the data channel and the relay.
         let bye = null;
         // Not when the laptop ended it, or when it is told separately (network refusal, setup error).

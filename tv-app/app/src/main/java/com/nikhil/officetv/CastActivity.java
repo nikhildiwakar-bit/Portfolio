@@ -607,11 +607,68 @@ public class CastActivity extends Activity {
         }
     }
 
+    // ---------- the TV camera (Office TV 4.4+): the laptop's video meeting may use it ----------
+
+    private static final int REQ_CAMERA = 41;
+    private PermissionRequest pendingCamera;
+
+    /**
+     * Only the camera, and only for Office TV's own receiver page (the laptop asks for it over the sharing
+     * connection; the page shows "TV camera on" while it is sent). The microphone and every other request are
+     * refused. The first time, Android asks the person at the TV to allow the camera.
+     */
+    static boolean cameraRequestAllowed(String[] resources, String origin) {
+        if (resources == null || resources.length != 1 || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) return false;
+        if (origin == null) return false;
+        String o = origin.endsWith("/") ? origin : origin + "/";
+        return SITE_BASE.equals(o);
+    }
+
+    private void onCameraRequest(PermissionRequest request) {
+        Uri origin = request.getOrigin();
+        if (!cameraRequestAllowed(request.getResources(), origin == null ? null : origin.toString())) {
+            request.deny();
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 23) { // granted at install
+            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            return;
+        }
+        if (pendingCamera != null) pendingCamera.deny();
+        pendingCamera = request;
+        requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        // No super call: Activity only has it on Android 6+ (and it does nothing there).
+        if (requestCode != REQ_CAMERA) return;
+        PermissionRequest r = pendingCamera;
+        pendingCamera = null;
+        if (r == null) return;
+        boolean ok = results != null && results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        try {
+            if (ok) r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            else r.deny();
+        } catch (RuntimeException e) {
+            CrashLog.note(this, "Camera permission answer: " + e);
+        }
+    }
+
     private final class Chrome extends WebChromeClient {
         @Override
         public void onPermissionRequest(PermissionRequest request) {
-            // Receiving a stream needs no camera or microphone; refuse any capture request.
-            request.deny();
+            // The TV camera for the laptop's meeting; nothing else (see onCameraRequest).
+            runOnUiThread(() -> onCameraRequest(request));
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest request) {
+            if (pendingCamera == request) pendingCamera = null;
         }
 
         @Override
@@ -794,7 +851,8 @@ public class CastActivity extends Activity {
             } catch (RuntimeException ignored) {
             }
         }
-        if (!isChangingConfigurations() && !isFinishing()) {
+        // Android's "Allow Office TV to use the camera?" may cover the cast screen: that is not another app.
+        if (!isChangingConfigurations() && !isFinishing() && pendingCamera == null) {
             boolean screenOn = true;
             try {
                 android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);

@@ -20,12 +20,19 @@
     <uses-permission-sdk-23 android:name="android.permission.RECORD_AUDIO" />
     <!-- Android 11+ in the background: the microphone foreground service type (targetSdk 34 needs this one). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Office TV 4.4: the TV's camera, sent only to the laptop that shares to this TV, only while it asks
+         (its video meeting uses it). Android asks the person at the TV the first time. -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <!-- RECORD_AUDIO would otherwise imply a microphone and hide the app from TVs that have none. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- CAMERA would otherwise imply a camera and hide the app from TVs that have none. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.external" android:required="false" />
 
     <application
         android:name=".OfficeTvApp"

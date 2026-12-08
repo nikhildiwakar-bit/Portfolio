@@ -151,6 +151,17 @@ sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the 
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
 
+## Office TV 4.4 changes (TV camera)
+
+- While a laptop shares, its Google Meet, Zoom or Teams call can use the TV's camera instead of the laptop's.
+  The website shows a "TV camera" panel with a preview and Turn on / Turn off; the TV shows "TV camera on"
+  while it is used. The first time, the TV asks to allow Office TV to use the camera.
+- In the meeting the camera is called **Office TV camera**. It appears through the Office TV Camera browser
+  extension (website: Help > "TV camera in a meeting" > Download the extension, then Load unpacked in
+  chrome://extensions). Picking it turns the TV camera on by itself; turning the camera off in the meeting turns
+  it off on the TV. `camera-test.html` on the website checks it without a meeting.
+- Costs no relay messages: everything goes over the running share's connection (PROTOCOL.md §8a).
+
 ## Office TV 4.3 changes (guest sharing)
 
 - A laptop on another network (a guest on mobile data or a hotspot) can share with the 4-digit code: the TV

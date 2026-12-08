@@ -22,6 +22,9 @@ video { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; heig
   padding: .4em 1em; border-radius: .6em; font-size: .7em; white-space: nowrap; }
 .pill[hidden] { display: none; }
 #note { top: 5vh; bottom: auto; }
+/* The TV camera is on (the laptop uses it in its meeting): visible the whole time it is. */
+#cam { top: 3vh; right: 3vw; bottom: auto; left: auto; transform: none; font-size: .6em; }
+#cam::before { content: ''; display: inline-block; width: .7em; height: .7em; margin-right: .5em; border-radius: 50%; background: #ff4d4d; vertical-align: -.05em; }
 /* Guest sharing: the question for the person at the TV (OK on the remote, or a tap on the panel). */
 #guest { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.86); }
 #guest[hidden] { display: none; }
@@ -44,6 +47,7 @@ html.otv-native #video { visibility: hidden; }
 <video id="video" autoplay playsinline disablepictureinpicture disableremoteplayback></video>
 <div id="status" role="status"><span id="statusText">Getting ready…</span><small id="statusSub"></small></div>
 <div id="note" class="pill" role="status" hidden></div>
+<div id="cam" class="pill" role="status" hidden>TV camera on</div>
 <div id="guest" role="alertdialog" aria-modal="true" aria-labelledby="guestTitle" aria-describedby="guestText" hidden>
   <div class="box">
     <div id="guestTitle">A guest laptop wants to share its screen</div>
@@ -54,6 +58,6 @@ html.otv-native #video { visibility: hidden; }
   </div>
 </div>
 <div id="sound" class="pill" hidden>Sound is off. Press OK on the remote to turn it on.</div>
-<script type="module" src="receive.js?v=12"></script>
+<script type="module" src="receive.js?v=13"></script>
 </body>
 </html>

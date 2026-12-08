@@ -7,7 +7,8 @@
 // each time. Nothing talks to the relay until Share screen is pressed, and the relay connection is closed
 // again when sharing ends.
 import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, normalizeCode, normalizeRelay, parsePairFragment } from './otv.js?v=4';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=15';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=16';
+import { CameraBridge } from './tvcam.js?v=1';
 
 const $ = id => document.getElementById(id);
 const INFO_KEY = 'officetv.info';
@@ -191,6 +192,7 @@ function share(code, relay, picked) {
         s.clickedAt = Date.now(); // the connecting clock starts once something was picked
         const sender = new CastSender({
             link, onstate: (st, d) => onCastState(s, st, d),
+            oncamera: cam => { if (state.session === s) { camBridge.update(cam); render(); } },
             ackTimeoutMs: TEST.ackTimeoutMs, answerTimeoutMs: TEST.answerTimeoutMs, connectTimeoutMs: TEST.connectTimeoutMs,
             dropMs: TEST.dropMs, reconnectTimeoutMs: TEST.reconnectTimeoutMs, lostMs: TEST.lostMs,
         });
@@ -277,6 +279,7 @@ function retire(link) {
 
 function endSession(s, problem, kind = 'bad') {
     state.session = null;
+    camBridge.stop();
     letSleep();
     stopStream(s.stream);
     retire(s.link);
@@ -448,6 +451,35 @@ function renderSound(s) {
     $('soundBtn').hidden = st.on;
 }
 
+// ---------- the TV's camera (tvcam.js) ----------
+
+const camBridge = new CameraBridge({
+    sender: () => (state.session && state.session.sender) || null,
+    name: () => (state.session ? tvName(state.session) : ''),
+    onchange: () => { if (state.session) renderCamera(state.session); },
+});
+window.__otvCamera = camBridge; // for tests
+
+function renderCamera(s) {
+    const c = camBridge.cam;
+    const show = c.has && (s.phase === 'sharing' || s.phase === 'reconnecting');
+    $('camPanel').hidden = !show;
+    const pv = $('camPreview');
+    const want = show && c.on ? c.stream : null;
+    if (pv.srcObject !== want) pv.srcObject = want;
+    pv.hidden = !want;
+    if (!show) return;
+    $('camBtn').disabled = c.busy;
+    $('camBtnLabel').textContent = c.busy ? 'Turning on the TV camera…' : c.on ? 'Turn off TV camera' : 'Turn on TV camera';
+    const users = camBridge.users.size;
+    $('camText').textContent = c.msg || (c.on
+        ? (users ? 'Your meeting is using the TV camera.' : 'The TV camera is on.')
+        : 'Use the TV’s camera in your Google Meet, Zoom or Teams call instead of the laptop’s.');
+    $('camPanel').classList.toggle('off', !!c.msg);
+    $('camHow').hidden = !camBridge.installed;
+    $('camGet').hidden = camBridge.installed;
+}
+
 /**
  * "Share again with sound": the picker opens straight from this click (user gesture). Only once something is
  * picked does the current share end and a new one start with the new stream, same TV code; cancelling the
@@ -516,6 +548,7 @@ function render() {
             glimpse();
         }
         renderSound(s);
+        renderCamera(s);
         document.title = (s.phase === 'sharing' ? 'Sharing to ' : s.phase === 'reconnecting' ? 'Reconnecting to '
             : s.phase === 'approval' ? 'Waiting for ' : 'Connecting to ') + name + ' · Office TV';
     } else {
@@ -572,6 +605,7 @@ function wire() {
     $('code').addEventListener('input', onCodeInput);
     $('stopBtn').addEventListener('click', () => stopSharing('user'));
     $('soundBtn').addEventListener('click', reshareWithSound);
+    $('camBtn').addEventListener('click', () => camBridge.toggle());
     $('connToggle').addEventListener('click', toggleInfo);
     // Closing or leaving the tab stops sharing (the TV hears it over the data channel).
     window.addEventListener('pagehide', () => stopSharing('page'));

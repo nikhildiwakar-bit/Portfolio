@@ -2,3 +2,5 @@
 // Chromium and one mock relay (harness.mjs).
 import './site.test.mjs';
 import './cast.test.mjs';
+import './camera.test.mjs';
+import './extension.test.mjs';

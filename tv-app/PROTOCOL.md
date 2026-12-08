@@ -195,7 +195,7 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
   end the cast and show Office TV's home screen. Pressing Home, or another app covering the cast for 3 s,
   ends it too (without bringing Office TV back).
 - WebView: JavaScript and DOM storage on, media autoplay without a gesture, no file or content access,
-  no zoom, no pop-up windows, mixed content blocked, camera/microphone requests denied, Safe Browsing at
+  no zoom, no pop-up windows, mixed content blocked, microphone requests denied (the camera only for §8a), Safe Browsing at
   its default. A renderer crash (Android 8+) closes the cast screen with a message instead of crashing the
   app. Load errors, HTTP errors, TLS errors (wrong TV clock) and a 45 s load timeout show a short,
   actionable message, then the home screen.
@@ -218,6 +218,31 @@ Signal message (plaintext, sealed exactly like commands: same key, AAD = topic, 
 
 Relay cost of one sharing session: 4 messages (command, ack, offer, answer), plus 2 if stopped before
 the connection was up.
+
+### 8a. The TV's camera (4.4+)
+
+While a laptop shares, its video meeting (Google Meet, Zoom, Teams in Chrome or Edge) can use the TV's camera
+instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiver._cameraOn`), `tv/tvcam.js`
+(the website side), `tv/camera-extension/` (the browser extension), `CastActivity.onCameraRequest` (TV).
+
+- Everything goes over the `otv` data channel of the running share: **no relay messages**, nothing for a share
+  that never uses the camera. Messages are JSON starting `{"type":"camera"` (up to 64 KB, `readCameraMessage`).
+- Receiver → laptop, once the data channel is open (after the network check or the guest's OK):
+  `{"type":"camera","state":"available","has":true|false}` (`has`: the WebView lists a `videoinput`).
+- Laptop → receiver: `{"type":"camera","on":true|false}`. The first `on` carries `"sdp"`: an offer that adds
+  one receive-only video line (H.264 constrained baseline and VP8 only). The receiver answers it with
+  `{"type":"camera","state":"answer","sdp":…}`, making that line send-only.
+- Receiver: `getUserMedia({video: 1280x720, ≤30 fps})` into that line (`replaceTrack`, resolution kept while the
+  bandwidth ramps up), then `{"state":"on"}`; `{"state":"off"}` when stopped, or
+  `{"state":"error","msg":…}` with a plain-English reason. The TV shows "TV camera on" (top right) the whole
+  time; the camera is released when the laptop says off, the share ends, or the page closes.
+- The website shows a "TV camera" panel (preview, Turn on / Turn off). With the **Office TV Camera** extension,
+  meeting tabs list a camera called "Office TV camera" while a share with a camera-capable TV runs. Picking it
+  turns the TV camera on and passes the picture to the meeting over a WebRTC link inside the laptop
+  (`{otvcam:…}` window messages, see `tv/tvcam.js`); the meeting stopping its camera turns it off again (if a
+  meeting turned it on). The laptop's microphone stays the meeting's microphone.
+- TV app: the WebView grants `RESOURCE_VIDEO_CAPTURE` only to the receiver page's own origin and only that
+  resource; Android asks the person at the TV for the camera permission the first time.
 
 ## 9. Debug builds only: test hooks
 

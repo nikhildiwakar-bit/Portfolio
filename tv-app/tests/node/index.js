@@ -11,3 +11,4 @@ import './relay-cast.test.mjs';
 import './direct.test.mjs';
 import './guest.test.mjs';
 import './turn-worker.test.mjs';
+import './camera.test.mjs';

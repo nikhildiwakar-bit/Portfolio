@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'">
+<title>Office TV camera test</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f8f8; --card: #fff; --text: #14262a; --muted: #5b6e72; --border: #d7e1e3; --accent: #0f7d74; --warn: #b26a00; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d1719; --card: #132326; --text: #e8eef0; --muted: #9fb0b5; --border: #24393d; --accent: #2fd6c7; --warn: #ffb547; } }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px; }
+h1 { font-size: 1.6rem; margin: 0 0 6px; }
+p { margin: 0 0 14px; color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+label { display: block; font-weight: 650; margin-bottom: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+select, button { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); min-height: 44px; }
+select { flex: 1 1 260px; min-width: 0; }
+button { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 650; cursor: pointer; }
+button:disabled { opacity: .6; cursor: progress; }
+video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; object-fit: contain; }
+#msg { margin: 12px 0 0; color: var(--text); }
+#msg.bad { color: var(--warn); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Office TV camera test</h1>
+  <p>Check the TV camera before a meeting. Share your screen to the TV from Office TV in another tab first. With the
+    Office TV Camera extension, “Office TV camera” appears in this list, just as it does in Google Meet, Zoom and Teams.</p>
+  <div class="card">
+    <label for="cams">Camera</label>
+    <div class="row">
+      <select id="cams"><option value="">Press “Show cameras”</option></select>
+      <button type="button" id="list">Show cameras</button>
+      <button type="button" id="use">Use this camera</button>
+    </div>
+    <video id="video" muted autoplay playsinline></video>
+    <p id="msg" role="status"></p>
+  </div>
+</main>
+<script src="camera-test.js"></script>
+</body>
+</html>
