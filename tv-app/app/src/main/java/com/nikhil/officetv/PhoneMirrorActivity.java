@@ -123,7 +123,15 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     protected void onStop() {
         super.onStop();
         if (!isFinishing() && !ending && !isChangingConfigurations()) {
-            if (session != null) session.end("Mirroring ended on the TV.", false);
+            boolean screenOn = true;
+            try {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null) screenOn = pm.isInteractive();
+            } catch (RuntimeException ignored) {
+            }
+            // The phone shows this as the reason (Office TV 4.8+).
+            if (session != null) session.end(screenOn ? "Another app was opened on the TV, so mirroring stopped."
+                    : "The TV was switched off or went to standby, so mirroring stopped.", false);
             end(false);
         }
     }
@@ -147,7 +155,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         int k = event.getKeyCode();
         if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                if (session != null) session.end("Mirroring was stopped on the TV.", false);
+                if (session != null) session.end("Someone pressed Back on the TV remote, so mirroring stopped.", false);
                 end(true);
             }
             return true;

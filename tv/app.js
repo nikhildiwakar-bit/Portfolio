@@ -7,8 +7,8 @@
 // each time. Nothing talks to the relay until Share screen is pressed, and the relay connection is closed
 // again when sharing ends.
 import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, normalizeCode, normalizeRelay, parsePairFragment } from './otv.js?v=4';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=16';
-import { CameraBridge } from './tvcam.js?v=1';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=17';
+import { CameraBridge } from './tvcam.js?v=2';
 
 const $ = id => document.getElementById(id);
 const INFO_KEY = 'officetv.info';
@@ -148,7 +148,9 @@ function castProblem(code, err, s) {
         case 'ice':
             return { title: 'Could not reach the TV.', text: 'Connect the laptop to the same Wi-Fi as the TV.' };
         case 'lost':
-            return { title: 'The connection to the TV was lost.', text: 'Check the Wi-Fi, then share again.' };
+            return e.laptopOffline
+                ? { title: 'This laptop\'s Wi-Fi is off or disconnected.', text: 'Connect to the Wi-Fi again, then share again.' }
+                : { title: 'The TV stopped responding.', text: 'It may have been switched off, or its Wi-Fi dropped. Check the TV, then share again.' };
         default:
             return { title: 'Screen sharing stopped unexpectedly.', text: 'Please try again.' };
     }
@@ -193,6 +195,7 @@ function share(code, relay, picked) {
         const sender = new CastSender({
             link, onstate: (st, d) => onCastState(s, st, d),
             oncamera: cam => { if (state.session === s) { camBridge.update(cam); render(); } },
+            ontvstate: tv => onTvState(s, tv),
             ackTimeoutMs: TEST.ackTimeoutMs, answerTimeoutMs: TEST.answerTimeoutMs, connectTimeoutMs: TEST.connectTimeoutMs,
             dropMs: TEST.dropMs, reconnectTimeoutMs: TEST.reconnectTimeoutMs, lostMs: TEST.lostMs,
         });
@@ -240,18 +243,112 @@ function letSleep() {
 
 document.addEventListener('visibilitychange', () => { keepAwake(); });
 
+// ---------- alerts: this laptop is told when the TV stops showing it, and why ----------
+
+// The Office TV tab is usually hidden behind the shared window, so a system notification (when allowed) says
+// what happened; the tab title and the page say it too.
+const TV_STOP_TEXT = {
+    'screen-off': ['The TV was switched off.', 'The TV was turned off or went to standby, so screen sharing stopped.'],
+    'other-app': ['Another app was opened on the TV.', 'Someone opened another app or input on the TV, so screen sharing stopped.'],
+    back: ['Sharing was stopped on the TV.', 'Someone pressed Back on the TV remote.'],
+    'tv-error': ['The TV app hit an error.', 'Office TV on the TV stopped because of an error. Share again; if it keeps happening, restart the TV.'],
+    replaced: ['Another laptop is sharing to this TV now.', 'Someone else started sharing to the same TV.'],
+    disconnected: ['The TV lost the connection to this laptop.', 'The Wi-Fi between this laptop and the TV dropped for too long.'],
+    timeout: ['The TV did not get this laptop in time.', 'Share again.'],
+};
+const TV_STATE_TEXT = {
+    'screen-off': ['The TV screen turned off.', 'The TV went to standby. Sharing goes on if it is switched back on within 10 minutes.'],
+    'other-app': ['Another app is open on the TV.', 'Your screen is hidden on the TV. Sharing ends in 30 seconds unless Office TV comes back.'],
+    'screen-on': ['The TV is showing your screen again.', ''],
+};
+const SLOW_ALERT_MS = 180000; // at most one "slow Wi-Fi" alert in 3 minutes
+let titleFlash = null;
+
+/** Asks once, inside the Share click, whether this page may show notifications (no-op when decided). */
+function askAlerts() {
+    try {
+        if (window.Notification && Notification.permission === 'default') {
+            const p = Notification.requestPermission();
+            if (p && p.catch) p.catch(() => {});
+        }
+    } catch (e) { /* not supported: the page and the tab title still say it */ }
+}
+
+/** A system notification (if allowed) and a flashing tab title until this tab is looked at. */
+function alertLaptop(title, body, { tag = 'officetv', sticky = false } = {}) {
+    state.lastAlert = { title, body, at: Date.now() };
+    try {
+        if (window.Notification && Notification.permission === 'granted') {
+            const n = new Notification(title, { body, tag, icon: 'school-logo.png', requireInteraction: sticky, renotify: true });
+            n.onclick = () => { try { window.focus(); n.close(); } catch (e) { /* ignore */ } };
+        }
+    } catch (e) { /* some browsers need a service worker for notifications: the title still flashes */ }
+    if (document.visibilityState !== 'visible') {
+        clearInterval(titleFlash);
+        let on = false;
+        titleFlash = setInterval(() => {
+            if (document.visibilityState === 'visible') { clearInterval(titleFlash); titleFlash = null; render(); return; }
+            on = !on;
+            document.title = on ? '(!) ' + title : 'Office TV';
+        }, 1000);
+    }
+}
+
+/** Why the share ended, for the notice and the alert: [title, text]. */
+function stopText(d) {
+    if (d.reason !== 'tv') return ['Sharing stopped.', ''];
+    return TV_STOP_TEXT[d.tvReason] || ['The TV stopped showing your screen.', ''];
+}
+
+/** The TV's screen went off / another app / back on, while the share goes on. */
+function onTvState(s, tvState) {
+    if (state.session !== s) return;
+    const t = TV_STATE_TEXT[tvState];
+    if (!t) return;
+    if (tvState === 'screen-on') { if (s.tvAway) alertLaptop(t[0], t[1], { tag: 'officetv-tv' }); s.tvAway = ''; }
+    else { s.tvAway = tvState; alertLaptop(t[0], t[1], { tag: 'officetv-tv', sticky: true }); }
+    render();
+}
+
+/** While sharing: a "slow Wi-Fi" alert when the connection stays bad (two checks in a row). */
+function watchQuality(s, v) {
+    if (!v) return;
+    s.badChecks = v.level === 'bad' ? (s.badChecks || 0) + 1 : 0;
+    if (s.badChecks < 2 || Date.now() - (s.slowAlertAt || 0) < SLOW_ALERT_MS) return;
+    s.slowAlertAt = Date.now();
+    alertLaptop('The Wi-Fi is slow.', (v.hints && v.hints[0]) || 'The picture on the TV may lag. Move closer to the Wi-Fi or use a cable for the TV.', { tag: 'officetv-slow' });
+}
+
+window.addEventListener('offline', () => {
+    const s = state.session;
+    if (!s || s.phase === 'picking') return;
+    alertLaptop('This laptop\'s Wi-Fi is off.', 'This laptop lost its Wi-Fi or network. Sharing goes on if it reconnects within 90 seconds.', { tag: 'officetv-net', sticky: true });
+});
+
 function onCastState(s, st, d) {
     if (state.session !== s) return;
     keepAwake();
     if (st === 'stopped') {
-        if (d.reason === 'tv') endSession(s, { title: 'The TV stopped showing your screen.', text: '' }, 'bad');
-        else endSession(s, { title: 'Sharing stopped.', text: '' }, 'info');
+        const [title, text] = stopText(d);
+        if (d.reason === 'tv') alertLaptop(title, text, { sticky: true });
+        if (d.reason === 'tv') endSession(s, { title, text }, 'bad');
+        else endSession(s, { title, text }, 'info');
         return;
     }
     if (st === 'error') {
-        endSession(s, castProblem(d.code, d.error, s));
+        const problem = castProblem(d.code, d.error, s);
+        if (s.phase === 'sharing' || s.phase === 'reconnecting' || s.phase === 'approval') {
+            alertLaptop(problem.title, problem.text || '', { sticky: true });
+        }
+        endSession(s, problem);
         return;
     }
+    if (st === 'reconnecting' && s.phase !== 'reconnecting') {
+        const off = navigator.onLine === false;
+        alertLaptop(off ? 'This laptop\'s Wi-Fi is off.' : 'The connection to the TV dropped.',
+            off ? 'Reconnecting as soon as this laptop is back online…' : 'The Wi-Fi to the TV dropped or is very slow. Reconnecting…', { tag: 'officetv-net' });
+    }
+    if (st === 'sharing' && s.phase === 'reconnecting') alertLaptop('Connected to the TV again.', '', { tag: 'officetv-net' });
     s.phase = st;
     if (st === 'approval') s.startedAt = 0; // the clock starts when the TV allows it
     if (st === 'sharing' && !s.startedAt) s.startedAt = Date.now();
@@ -314,6 +411,7 @@ async function refreshInfo() {
     if (state.session !== s || s.phase !== 'sharing' || !info) return;
     s.info = info;
     renderInfo(s);
+    watchQuality(s, info.verdict);
 }
 
 function renderInfo(s) {
@@ -374,6 +472,8 @@ const LIVE_TEXT = {
 
 /** The live panel's line for a phase, with the TV's name and the guest check number filled in. */
 function liveLine(s, i) {
+    // While sharing, the TV's screen went off or another app is on top: say so instead of the usual line.
+    if (i === 2 && s.phase === 'sharing' && s.tvAway && TV_STATE_TEXT[s.tvAway]) return TV_STATE_TEXT[s.tvAway][0] + ' ' + TV_STATE_TEXT[s.tvAway][1];
     const t = (LIVE_TEXT[s.phase] || LIVE_TEXT.starting)[i];
     const pin = (s.sender && s.sender.guestPin) || '';
     return t.replace('{tv}', tvName(s)).replace('{pin}', pin);
@@ -583,6 +683,7 @@ function onSubmit(e) {
         return;
     }
     share(target.code, target.relay);
+    askAlerts(); // still inside the click: the browser may ask once whether this page can notify
 }
 
 /** '#pair=<code>[&relay=<url>]' links: the code goes into the field (not saved); the fragment is cleared. */

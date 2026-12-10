@@ -500,6 +500,40 @@ test('no direct connection: "Could not reach the TV. Connect the laptop to the s
     await sender.done();
 });
 
+test('alerts (4.8): the TV screen going off, then the TV stopping, reach the laptop with the reason, as notifications too', { skip, timeout: 90000 }, async () => {
+    const notes = () => {
+        window.__notes = [];
+        window.Notification = class {
+            constructor(title, o) { window.__notes.push([title, (o && o.body) || '']); }
+            close() {}
+        };
+        window.Notification.permission = 'granted';
+        window.Notification.requestPermission = () => Promise.resolve('granted');
+    };
+    const sender = await open({ init: [RECORD_DISPLAY, notes] });
+    const rx = receiverFor(E.tvC);
+    await shareTo(sender, CODE_C);
+    await sharing(sender);
+    const receiver = await rx.wait(1);
+    await receiverPlaying(receiver);
+    // The TV went to standby: the share goes on, the laptop is told at once.
+    await receiver.evaluate(() => window.__otvTvState('screen-off'));
+    await until(async () => /The TV screen turned off/.test(await text(sender, '#liveText')), 8000, 'the live panel says the TV screen is off');
+    assert.match(await text(sender, '#liveLabel'), /^Sharing to /, 'still sharing');
+    await receiver.evaluate(() => window.__otvTvState('screen-on'));
+    await until(async () => !/turned off/.test(await text(sender, '#liveText')), 8000, 'back to normal');
+    // The TV ends it because its screen went off: the reason on the page and in a notification.
+    await receiver.evaluate(() => window.__otvClosing('screen-off'));
+    await sender.waitForSelector('#homeCard', { state: 'visible', timeout: 15000 });
+    assert.equal(await text(sender, '#noticeTitle'), 'The TV was switched off.');
+    assert.match(await text(sender, '#noticeText'), /turned off or went to standby/);
+    const n = await sender.evaluate(() => window.__notes.map(x => x[0]));
+    assert.deepEqual(n, ['The TV screen turned off.', 'The TV is showing your screen again.', 'The TV was switched off.']);
+    await receiverClosed(receiver);
+    await receiver.done();
+    await sender.done();
+});
+
 test('the TV closes the receiver: "The TV stopped showing your screen." and Share again works', { skip, timeout: 90000 }, async () => {
     const sender = await open({ viewport: { width: 1366, height: 768 }, colorScheme: 'dark', init: [RECORD_DISPLAY] });
     const rx = receiverFor(E.tvC);
@@ -544,8 +578,8 @@ test('the TV vanishes without a goodbye (power cut): reconnect attempts (the off
     await sender.waitForFunction(() => document.getElementById('liveChip').textContent === 'Reconnecting', null, { timeout: 20000 });
     assert.match(await text(sender, '#liveLabel'), /^Reconnecting to Board Room/);
     await sender.waitForSelector('#homeCard', { state: 'visible', timeout: 20000 });
-    assert.equal(await text(sender, '#noticeTitle'), 'The connection to the TV was lost.');
-    assert.equal(await text(sender, '#noticeText'), 'Check the Wi-Fi, then share again.');
+    assert.equal(await text(sender, '#noticeTitle'), 'The TV stopped responding.');
+    assert.equal(await text(sender, '#noticeText'), 'It may have been switched off, or its Wi-Fi dropped. Check the TV, then share again.');
     assert.equal(await text(sender, '#shareLabel'), 'Share again');
     { const n = sentTo(E.tvC) - before; assert.ok(n >= 3, 'the restart offer is sent again and again, never answered: ' + n); }
     await sender.done();
@@ -571,7 +605,7 @@ test('reconnects after a drop, again and again: ICE restart on the same session,
     assert.deepEqual(await states, ['reconnecting', 'sharing']);
     assert.equal(await sender.evaluate(() => window.__otvCastSender.reconnects), 1);
     assert.notEqual(await receiver.evaluate(() => window.__otvCast._lastOffer), firstOffer, 'the TV got the restart offer');
-    { const n = sentTo(E.tvC) - before; assert.ok(n >= 2 && n <= 3, 'offer (1-2 parts) + answer: ' + n); }
+    { const n = sentTo(E.tvC) - before; assert.ok(n >= 2 && n <= 6, 'offer (repeated every 2 s until answered) + answer, a few messages only: ' + n); }
     const t = await receiver.evaluate(() => document.getElementById('video').currentTime);
     await sleep(600);
     assert.ok(await receiver.evaluate(() => document.getElementById('video').currentTime) > t, 'still playing');

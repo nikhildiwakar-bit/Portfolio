@@ -127,6 +127,8 @@ function relayProblem(e) {
 }
 
 /** The TV ended the session because this laptop is on another network (4-digit codes, receiver LAN check). */
+export const TV_REASONS = ['screen-off', 'other-app', 'back', 'tv-error', 'replaced', 'disconnected', 'timeout'];
+
 function deniedError() {
     return castError('denied', 'The TV did not allow sharing.');
 }
@@ -282,7 +284,7 @@ export function readControl(data) {
     if (typeof data !== 'string' || data.length > 2048 || data[0] !== '{') return null;
     let m;
     try { m = JSON.parse(data); } catch (e) { return null; }
-    if (!m || (m.type !== 'native' && m.type !== 'keyframe' && m.type !== 'video' && m.type !== 'guest' && m.type !== 'camera')) return null;
+    if (!m || (m.type !== 'native' && m.type !== 'keyframe' && m.type !== 'video' && m.type !== 'guest' && m.type !== 'camera' && m.type !== 'tvstate')) return null;
     return m;
 }
 
@@ -1012,7 +1014,7 @@ const SENDER_LIVE = ['starting', 'waiting', 'connecting', 'sharing', 'reconnecti
  */
 export class CastSender {
     constructor({
-        link, RTCPeerConnection: PC, onstate, oncamera, window: w,
+        link, RTCPeerConnection: PC, onstate, oncamera, ontvstate, window: w,
         ackTimeoutMs = 20000, answerTimeoutMs = 30000, connectTimeoutMs = 20000, dropMs = 3000, reconnectTimeoutMs = 12000,
         lostMs = 90000, repeatMs = 2000, iceUrl, fetch: fetchIce,
     } = {}) {
@@ -1055,6 +1057,7 @@ export class CastSender {
         this.answered = false;   // the receiver's answer arrived
         this.steady = null;      // steadyTrack() wrapper of the video track, or null (original track sent)
         this.oncamera = oncamera || null;
+        this.ontvstate = ontvstate || null; // the TV's screen went off / another app / back on (Office TV 4.8+)
         // The TV's camera: has = the TV has one (it says so once connected), on = it is sending, stream = its picture.
         this.camera = { has: false, on: false, busy: false, stream: null, msg: '' };
         this.cameraTransceiver = null;
@@ -1155,6 +1158,7 @@ export class CastSender {
             if (e.data === 'bye') { this.stop('tv'); return; }
             if (e.data === 'bye:network') { this._fail(networkError(), false); return; }
             if (e.data === 'bye:denied') { this._fail(deniedError(), false); return; }
+            if (typeof e.data === 'string' && e.data.startsWith('bye:')) { this._tvStopped(e.data.slice(4)); return; }
             const cam = readCameraMessage(e.data);
             if (cam) { this._onCamera(cam); return; }
             const ctl = readControl(e.data);
@@ -1247,6 +1251,11 @@ export class CastSender {
 
     _onControl(m) {
         if (m.type === 'camera') { this._onCamera(m); return; }
+        if (m.type === 'tvstate') {
+            this.tvScreen = String(m.state || '');
+            if (typeof this.ontvstate === 'function') { try { this.ontvstate(this.tvScreen); } catch (e) { /* ignore */ } }
+            return;
+        }
         if (m.type === 'guest') {
             // Another network: the TV asks the person in front of it first (the same check number on both screens).
             if (m.state === 'waiting' && this.state === 'sharing') {
@@ -1520,7 +1529,7 @@ export class CastSender {
             // The receiver gave up (e.g. it could not use the offer), closed, or refused this laptop's network.
             if (data === 'network') this._fail(networkError(), false);
             else if (data === 'denied') this._fail(deniedError(), false);
-            else if (this.state === 'sharing' || this.state === 'reconnecting' || this.state === 'approval') this.stop('tv');
+            else if (this.state === 'sharing' || this.state === 'reconnecting' || this.state === 'approval') this._tvStopped(data);
             else this._fail(castError('tv_error', 'The TV could not show the screen.'), false);
         }
     }
@@ -1570,7 +1579,12 @@ export class CastSender {
         clearTimeout(this._dropTimer);
         this._set('reconnecting');
         const pc = this.pc;
-        const lost = () => castError('lost', 'The connection to the TV was lost.');
+        const lost = () => {
+            const e = castError('lost', 'The connection to the TV was lost.');
+            const nav = this._w.navigator || globalThis.navigator;
+            e.laptopOffline = !!(nav && nav.onLine === false); // this laptop's Wi-Fi, not the TV
+            return e;
+        };
         const until = Date.now() + this._lostMs;
         clearTimeout(this._restartTimer);
         this._restartTimer = setTimeout(() => { if (this.state === 'reconnecting') this._fail(lost()); }, this._lostMs);
@@ -1665,6 +1679,17 @@ export class CastSender {
     /** Stops sharing. reason: 'user' | 'ended' (the browser's own "Stop sharing" button) | 'tv' | 'page'. */
     stop(reason = 'user') {
         this._end('stopped', { reason }, reason !== 'tv');
+    }
+
+    /**
+     * The TV ended the share and said why (Office TV 4.8+): 'screen-off' (the TV was switched off or went to
+     * standby), 'other-app' (another app or input on the TV), 'back' (Back on the remote), 'tv-error' (the TV
+     * app hit an error), 'replaced' (another laptop started sharing), 'disconnected' (the TV gave up waiting
+     * for this laptop); anything else is a plain stop.
+     */
+    _tvStopped(why) {
+        const tvReason = TV_REASONS.includes(String(why)) ? String(why) : '';
+        this._end('stopped', { reason: 'tv', tvReason }, false);
     }
 
     _end(s, detail, tellTv) {
@@ -2163,6 +2188,12 @@ export class CastReceiver {
         }
     }
 
+    /** The TV's screen state for the laptop ('screen-off' | 'other-app' | 'screen-on'), Office TV 4.8+. */
+    tvState(state) {
+        if (!['screen-off', 'other-app', 'screen-on'].includes(state) || this.state === 'ended') return;
+        this._sendControl({ type: 'tvstate', state });
+    }
+
     /** Like _sendControl, but kept until the data channel opens (it may open after the connection is up). */
     _sendControlSoon(obj) {
         const dc = this.dc;
@@ -2347,7 +2378,9 @@ export class CastReceiver {
         // Not when the laptop ended it, or when it is told separately (network refusal, setup error).
         if (!this._byLaptop && reason !== 'network' && reason !== 'denied' && reason !== 'error') {
             const dc = this.dc;
-            if (dc && dc.readyState === 'open') { try { dc.send('bye'); } catch (e) { /* the relay copy goes */ } }
+            // With the reason the laptop can show ('bye:screen-off' ...); a plain 'bye' for anything else.
+            const msg = TV_REASONS.includes(reason) ? 'bye:' + reason : 'bye';
+            if (dc && dc.readyState === 'open') { try { dc.send(msg); } catch (e) { /* the relay copy goes */ } }
             if (this.channel && this.pc) bye = this.channel.send('bye', reason).catch(() => {});
         }
         this._set('ended', { reason, error: err });

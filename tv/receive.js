@@ -3,7 +3,7 @@
 // itself, so it opens without the internet). The fragment never leaves the device; it is removed from the
 // address bar right away. `ip` lets the laptop reach the TV's real address at once and, for 4-digit codes,
 // limits sharing to laptops on the same network. See PROTOCOL.md section 8.
-import { CastReceiver, parseReceiverFragment } from './cast.js?v=16';
+import { CastReceiver, parseReceiverFragment } from './cast.js?v=17';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -25,6 +25,7 @@ const END_TEXT = {
     disconnected: 'The connection to the laptop was lost.',
     timeout: 'The laptop did not connect in time.',
     error: 'Screen sharing could not start.',
+    'tv-error': 'Screen sharing stopped because of a problem on this TV.',
     network: 'Screen sharing works only from a laptop on the same network as this TV.',
     denied: 'The guest laptop was not allowed to share.',
 };
@@ -164,7 +165,11 @@ function main() {
     window.__otvCast = rx; // for tests
     document.addEventListener('keydown', unmute);
     document.addEventListener('click', unmute);
-    // The TV app closing this screen: close the connection so the laptop knows at once.
+    // The TV app closing this screen: close the connection so the laptop knows at once. Office TV 4.8+ says
+    // why first (screen-off, other-app, back, tv-error, replaced), so the laptop can tell the person.
+    window.__otvClosing = why => rx.end(String(why || 'stopped'));
+    // The TV's screen went off (standby) or another app came on top, or it is back: the laptop is told at once.
+    window.__otvTvState = st => rx.tvState(String(st || ''));
     window.addEventListener('pagehide', () => rx.end('stopped'));
     rx.start().catch(() => rx.end('error'));
 }

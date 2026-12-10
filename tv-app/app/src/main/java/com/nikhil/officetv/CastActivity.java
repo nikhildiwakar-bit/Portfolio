@@ -251,6 +251,8 @@ public class CastActivity extends Activity {
     private String session = "";
     private boolean pageLoaded, pageFailed, visible, ending;
     private String failTitle;
+    /** The cast screen was hidden because the TV's screen went off (standby), not because of another app. */
+    private boolean hiddenScreenOff, hiddenSince;
 
     private final Runnable loadTimeout = () -> {
         if (!pageLoaded) {
@@ -333,7 +335,7 @@ public class CastActivity extends Activity {
         ending = false;
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(loadTimeout);
-        releaseWeb();
+        releaseWeb("replaced");
         pageLoaded = false;
         pageFailed = false;
         showOverlay("Getting ready…", "Your laptop screen will appear here in a moment.", "");
@@ -761,7 +763,7 @@ public class CastActivity extends Activity {
         ui.post(() -> {
             if (ending || isFinishing()) return;
             ui.removeCallbacks(loadTimeout);
-            releaseWeb();
+            releaseWeb("tv-error");
             showOverlay(title, text, "Press Back to close.");
             failTitle = title;
             CrashLog.note(CastActivity.this, "Cast: " + title + ".");
@@ -769,6 +771,24 @@ public class CastActivity extends Activity {
             ui.removeCallbacks(endAfterMessage);
             ui.postDelayed(endAfterMessage, MESSAGE_MS);
         });
+    }
+
+    /** The TV's screen state for the laptop while the share goes on: "screen-off", "other-app", "screen-on". */
+    private void tellPage(String state) {
+        WebView w = web;
+        if (w == null || !pageLoaded) return;
+        try {
+            w.evaluateJavascript("window.__otvTvState&&window.__otvTvState('" + state + "')", null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** What the laptop is told when the TV ends the share for `reason` (null: the page or the laptop ended it). */
+    private String laptopReason(String reason) {
+        if ("hidden".equals(reason)) return hiddenScreenOff ? "screen-off" : "other-app";
+        if ("back".equals(reason)) return "back";
+        if ("message".equals(reason)) return "tv-error";
+        return null;
     }
 
     /** Ends the cast. goHome: show Office TV's home screen (only if this screen is visible). */
@@ -780,7 +800,7 @@ public class CastActivity extends Activity {
         ui.removeCallbacks(loadTimeout);
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(endHidden);
-        releaseWeb();
+        releaseWeb(laptopReason(reason));
         synchronized (LOCK) {
             if (current.get() == this) currentSession = "";
         }
@@ -824,6 +844,10 @@ public class CastActivity extends Activity {
             }
         }
         ui.removeCallbacks(endHidden);
+        if (hiddenSince) {
+            hiddenSince = false;
+            tellPage("screen-on"); // the TV is back: the laptop hears that the share goes on
+        }
     }
 
     @Override
@@ -866,6 +890,9 @@ public class CastActivity extends Activity {
                 if (pm != null) screenOn = pm.isInteractive();
             } catch (RuntimeException ignored) {
             }
+            hiddenScreenOff = !screenOn;
+            hiddenSince = true;
+            tellPage(screenOn ? "other-app" : "screen-off"); // the laptop shows it at once
             CrashLog.note(this, "Cast screen hidden (" + (screenOn ? "another app on top" : "TV screen turned off") + ").");
             ui.postDelayed(endHidden, screenOn ? HIDDEN_END_MS : SCREEN_OFF_END_MS);
         }
@@ -887,18 +914,43 @@ public class CastActivity extends Activity {
     }
 
     private void releaseWeb() {
+        releaseWeb(null);
+    }
+
+    /**
+     * why: the reason the laptop is told ("screen-off", "other-app", "back", "tv-error", "replaced"), or null.
+     * The page says it first (window.__otvClosing), then navigating away closes the connection; the WebView is
+     * destroyed a moment later.
+     */
+    private void releaseWeb(String why) {
         if (nativeVideo != null) nativeVideo.stop();
         WebView w = web;
         web = null;
         if (w == null) return;
         root.removeView(w);
-        // Navigate away first so the receiver's pagehide handler sends "bye" and the laptop
-        // learns at once that the TV stopped; destroy the WebView a moment later.
-        try {
-            w.loadUrl("about:blank");
-        } catch (Throwable ignored) {
+        final boolean[] blanked = {false};
+        Runnable blank = () -> {
+            if (blanked[0]) return;
+            blanked[0] = true;
+            try {
+                w.loadUrl("about:blank");
+            } catch (Throwable ignored) {
+            }
+        };
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        if (why != null && pageLoaded) {
+            try {
+                w.evaluateJavascript("window.__otvClosing&&window.__otvClosing('" + why.replaceAll("[^a-z-]", "") + "')",
+                        v -> h.postDelayed(blank, 300)); // a moment for the goodbye to leave
+            } catch (Throwable t) {
+                blank.run();
+            }
+            h.postDelayed(blank, 800);
+            h.postDelayed(() -> destroyQuietly(w), 1400);
+        } else {
+            blank.run();
+            h.postDelayed(() -> destroyQuietly(w), 600);
         }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> destroyQuietly(w), 600);
     }
 
     private static void destroyQuietly(WebView w) {

@@ -194,6 +194,7 @@ public class PhoneSendService extends Service {
         };
         projection.registerCallback(projectionCallback, main);
         running = true;
+        alerted = false;
         tvName = link.name;
         fps = weakDevice() ? 30 : 60;
         worker = new HandlerThread("otv-send-work");
@@ -295,13 +296,16 @@ public class PhoneSendService extends Service {
                 } else if (m.type == MirrorProtocol.T_BYE) {
                     String why = MirrorProtocol.byeReason(m.payload);
                     boolean error = MirrorProtocol.byeIsError(m.payload);
-                    main.post(() -> finish(error ? State.ERROR : State.IDLE,
-                            why.isEmpty() ? "The TV ended mirroring." : why));
+                    main.post(() -> {
+                        String text = why.isEmpty() ? "The TV ended mirroring." : why;
+                        alertStopped(text);
+                        finish(error ? State.ERROR : State.IDLE, text);
+                    });
                     return;
                 }
             }
         } catch (IOException e) {
-            if (running) main.post(() -> finish(State.ERROR, "The connection to " + link.name + " was lost."));
+            if (running) main.post(this::connectionLost);
         }
     }
 
@@ -798,7 +802,7 @@ public class PhoneSendService extends Service {
             } catch (InterruptedException ignored) {
                 // finish()
             } catch (IOException e) {
-                if (running) main.post(() -> finish(State.ERROR, "The connection to " + link.name + " was lost."));
+                if (running) main.post(PhoneSendService.this::connectionLost);
             }
         }
 
@@ -868,6 +872,7 @@ public class PhoneSendService extends Service {
         t.start();
         // Only the first reason counts (a stop during connecting must not turn into a later error).
         if (was || state == State.CONNECTING) setState(end, msg);
+        if (was && end == State.ERROR && !alerted) alertStopped(msg);
         main.post(() -> {
             try {
                 stopForeground(true);
@@ -949,6 +954,65 @@ public class PhoneSendService extends Service {
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(0, "Stop", stop).build());
         return b.build();
+    }
+
+    // ---------- alerts: the phone is told when the TV stops showing it, and why (Office TV 4.8+) ----------
+
+    private static final String ALERT_CHANNEL = "phone-alerts";
+    private static final int ALERT_ID = 3;
+    private boolean alerted;
+
+    /** The connection to the TV broke: was it this phone's Wi-Fi, or the TV? */
+    private void connectionLost() {
+        if (!running) return;
+        String text = phoneOnline()
+                ? "The TV stopped responding. It may have been switched off, or its Wi-Fi dropped."
+                : "This phone's Wi-Fi is off or disconnected.";
+        alertStopped(text);
+        finish(State.ERROR, text);
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean phoneOnline() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo ni = cm != null ? cm.getActiveNetworkInfo() : null;
+            return ni != null && ni.isConnected();
+        } catch (RuntimeException e) {
+            return true; // unknown: blame neither side's Wi-Fi
+        }
+    }
+
+    /** A notification that stays after mirroring ended: "Screen mirroring stopped" with the reason. */
+    @SuppressWarnings("deprecation")
+    private void alertStopped(String reason) {
+        if (alerted) return; // one alert per mirroring (the first reason)
+        alerted = true;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Notification.Builder b;
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new NotificationChannel(ALERT_CHANNEL, "Mirroring stopped",
+                        NotificationManager.IMPORTANCE_HIGH));
+                b = new Notification.Builder(this, ALERT_CHANNEL);
+            } else {
+                b = new Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH)
+                        .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE);
+            }
+            int flags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+            PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, PhoneSendActivity.class), flags);
+            String name = tvName == null || tvName.isEmpty() ? "the TV" : tvName;
+            b.setSmallIcon(R.drawable.ic_launcher)
+                    .setContentTitle("Mirroring to " + name + " stopped")
+                    .setContentText(reason)
+                    .setStyle(new Notification.BigTextStyle().bigText(reason))
+                    .setAutoCancel(true)
+                    .setContentIntent(open);
+            nm.notify(ALERT_ID, b.build());
+        } catch (RuntimeException e) {
+            CrashLog.note(this, "Mirroring stopped alert: " + e);
+        }
     }
 
     private static void closeQuietly(Socket s) {

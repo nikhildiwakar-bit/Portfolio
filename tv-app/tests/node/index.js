@@ -12,3 +12,4 @@ import './direct.test.mjs';
 import './guest.test.mjs';
 import './turn-worker.test.mjs';
 import './camera.test.mjs';
+import './alerts.test.mjs';
