@@ -151,6 +151,16 @@ sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the 
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
 
+## Office TV 4.8 changes (alerts on the sending device)
+
+- When the TV stops showing a laptop, the laptop page says why and sends a notification (allow
+  notifications once, at the first Share): the TV was switched off or went to standby, another app was
+  opened on the TV, Back on the remote, an error in the TV app, another laptop took over, this laptop's
+  Wi-Fi is off, or the TV stopped responding (power cut / TV Wi-Fi). While sharing it also alerts when the
+  TV screen turns off (the share waits 10 min), when the connection is down for over 10 s, and when the
+  Wi-Fi stays slow (at most every 3 min).
+- Phones get a notification with the reason when mirroring stops.
+
 ## Office TV 4.7 changes (TV camera permission at setup)
 
 - The TV camera permission is asked once, when Office TV first opens on a TV with a camera (and from the

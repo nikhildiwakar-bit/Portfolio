@@ -284,7 +284,7 @@ export function readControl(data) {
     if (typeof data !== 'string' || data.length > 2048 || data[0] !== '{') return null;
     let m;
     try { m = JSON.parse(data); } catch (e) { return null; }
-    if (!m || (m.type !== 'native' && m.type !== 'keyframe' && m.type !== 'video' && m.type !== 'guest' && m.type !== 'camera' && m.type !== 'tvstate')) return null;
+    if (!m || (m.type !== 'native' && m.type !== 'keyframe' && m.type !== 'video' && m.type !== 'guest' && m.type !== 'camera' && m.type !== 'tvstate' && m.type !== 'tvbye')) return null;
     return m;
 }
 
@@ -1155,7 +1155,7 @@ export class CastSender {
         });
         dc.addEventListener('message', e => {
             if (this.dc !== dc) return;
-            if (e.data === 'bye') { this.stop('tv'); return; }
+            if (e.data === 'bye') { this._tvStopped(this._tvByeReason || ''); return; }
             if (e.data === 'bye:network') { this._fail(networkError(), false); return; }
             if (e.data === 'bye:denied') { this._fail(deniedError(), false); return; }
             if (typeof e.data === 'string' && e.data.startsWith('bye:')) { this._tvStopped(e.data.slice(4)); return; }
@@ -1251,6 +1251,7 @@ export class CastSender {
 
     _onControl(m) {
         if (m.type === 'camera') { this._onCamera(m); return; }
+        if (m.type === 'tvbye') { this._tvByeReason = String(m.reason || ''); return; } // the 'bye' follows
         if (m.type === 'tvstate') {
             this.tvScreen = String(m.state || '');
             if (typeof this.ontvstate === 'function') { try { this.ontvstate(this.tvScreen); } catch (e) { /* ignore */ } }
@@ -2379,8 +2380,13 @@ export class CastReceiver {
         if (!this._byLaptop && reason !== 'network' && reason !== 'denied' && reason !== 'error') {
             const dc = this.dc;
             // With the reason the laptop can show ('bye:screen-off' ...); a plain 'bye' for anything else.
-            const msg = TV_REASONS.includes(reason) ? 'bye:' + reason : 'bye';
-            if (dc && dc.readyState === 'open') { try { dc.send(msg); } catch (e) { /* the relay copy goes */ } }
+            if (dc && dc.readyState === 'open') {
+                try {
+                    // The reason first (4.8+ laptops show it), then the plain 'bye' that every laptop page understands.
+                    if (TV_REASONS.includes(reason)) dc.send(JSON.stringify({ type: 'tvbye', reason }));
+                    dc.send('bye');
+                } catch (e) { /* the relay copy goes */ }
+            }
             if (this.channel && this.pc) bye = this.channel.send('bye', reason).catch(() => {});
         }
         this._set('ended', { reason, error: err });

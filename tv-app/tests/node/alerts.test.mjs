@@ -27,7 +27,9 @@ test('TV side: ending for a TV reason says it on the data channel and the relay'
         const { rx, dc, relay } = receiver();
         rx.end(why);
         await sleep(5);
-        assert.ok(dc.sent.includes('bye:' + why), why + ': ' + dc.sent.join(','));
+        // The reason first, then the plain 'bye' every laptop page version stops on.
+        const i = dc.sent.indexOf(JSON.stringify({ type: 'tvbye', reason: why }));
+        assert.ok(i >= 0 && dc.sent[i + 1] === 'bye', why + ': ' + dc.sent.join(','));
         assert.ok(relay.includes('bye:' + why), why + ' on the relay');
     }
     const { rx, dc } = receiver();
@@ -70,4 +72,11 @@ test('laptop side: the TV screen state arrives as ontvstate, the share goes on',
     assert.deepEqual(tv, ['screen-off']);
     assert.equal(s.tvScreen, 'screen-off');
     assert.equal(states.length, 0);
+});
+
+test('laptop side: the TV reason then a plain bye (an older page would stop on the bye alone)', () => {
+    const { s, states } = sender();
+    s._onControl({ type: 'tvbye', reason: 'screen-off' });
+    s._tvStopped(s._tvByeReason);
+    assert.deepEqual(states.at(-1), ['stopped', { reason: 'tv', tvReason: 'screen-off' }]);
 });

@@ -262,6 +262,7 @@ const TV_STATE_TEXT = {
     'screen-on': ['The TV is showing your screen again.', ''],
 };
 const SLOW_ALERT_MS = 180000; // at most one "slow Wi-Fi" alert in 3 minutes
+const DROP_ALERT_MS = TEST.dropAlertMs || 10000; // a dropped connection is alerted after this long
 let titleFlash = null;
 
 /** Asks once, inside the Share click, whether this page may show notifications (no-op when decided). */
@@ -275,11 +276,11 @@ function askAlerts() {
 }
 
 /** A system notification (if allowed) and a flashing tab title until this tab is looked at. */
-function alertLaptop(title, body, { tag = 'officetv', sticky = false } = {}) {
+function alertLaptop(title, body, { tag = 'officetv', sticky = false, quiet = false } = {}) {
     state.lastAlert = { title, body, at: Date.now() };
     try {
         if (window.Notification && Notification.permission === 'granted') {
-            const n = new Notification(title, { body, tag, icon: 'school-logo.png', requireInteraction: sticky, renotify: true });
+            const n = new Notification(title, { body, tag, icon: 'school-logo.png', requireInteraction: sticky, renotify: !quiet });
             n.onclick = () => { try { window.focus(); n.close(); } catch (e) { /* ignore */ } };
         }
     } catch (e) { /* some browsers need a service worker for notifications: the title still flashes */ }
@@ -343,12 +344,23 @@ function onCastState(s, st, d) {
         endSession(s, problem);
         return;
     }
+    // A short Wi-Fi hiccup heals by itself: alert only if it is still down after 10 s, and "connected again"
+    // only after such an alert.
     if (st === 'reconnecting' && s.phase !== 'reconnecting') {
-        const off = navigator.onLine === false;
-        alertLaptop(off ? 'This laptop\'s Wi-Fi is off.' : 'The connection to the TV dropped.',
-            off ? 'Reconnecting as soon as this laptop is back online…' : 'The Wi-Fi to the TV dropped or is very slow. Reconnecting…', { tag: 'officetv-net' });
+        clearTimeout(s.dropAlert);
+        s.dropAlert = setTimeout(() => {
+            if (state.session !== s || s.phase !== 'reconnecting') return;
+            const off = navigator.onLine === false;
+            s.dropAlerted = true;
+            alertLaptop(off ? 'This laptop\'s Wi-Fi is off.' : 'The connection to the TV dropped.',
+                off ? 'Reconnecting as soon as this laptop is back online…' : 'The Wi-Fi to the TV dropped or is very slow. Reconnecting…', { tag: 'officetv-net', quiet: true });
+        }, DROP_ALERT_MS);
     }
-    if (st === 'sharing' && s.phase === 'reconnecting') alertLaptop('Connected to the TV again.', '', { tag: 'officetv-net' });
+    if (st === 'sharing' && s.phase === 'reconnecting') {
+        clearTimeout(s.dropAlert);
+        if (s.dropAlerted) alertLaptop('Connected to the TV again.', '', { tag: 'officetv-net', quiet: true });
+        s.dropAlerted = false;
+    }
     s.phase = st;
     if (st === 'approval') s.startedAt = 0; // the clock starts when the TV allows it
     if (st === 'sharing' && !s.startedAt) s.startedAt = Date.now();
@@ -682,8 +694,8 @@ function onSubmit(e) {
         $('code').focus();
         return;
     }
+    askAlerts(); // inside the click, before the screen picker opens: the browser may ask once
     share(target.code, target.relay);
-    askAlerts(); // still inside the click: the browser may ask once whether this page can notify
 }
 
 /** '#pair=<code>[&relay=<url>]' links: the code goes into the field (not saved); the fragment is cleared. */
