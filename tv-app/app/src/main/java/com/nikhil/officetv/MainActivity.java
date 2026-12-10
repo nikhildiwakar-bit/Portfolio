@@ -85,7 +85,10 @@ public class MainActivity extends Activity {
     private int gap;
     private float codeMinPx, codeMaxPx;
     private GradientDrawable statusPill;
-    private View setupCard, howCard, allowSection, engineSection;
+    private View setupCard, howCard, allowSection, engineSection, cameraSection;
+    private Button cameraButton;
+    private boolean askedThisStart;
+    private static final int REQ_CAMERA_SETUP = 42;
     private TextView allowText, allowHint, engineText;
     private Button allowPrimary, allowSecondary, engineButton, awakeButton, renameButton, newCodeButton, tvAppsButton;
     private long offlineSince;
@@ -326,7 +329,57 @@ public class MainActivity extends Activity {
         engine.addView(engineButton, wrapLp());
         engineSection = engine;
         c.addView(engine, fill(0, ui.dp(16), 0, 0));
+
+        // The TV camera for video meetings (Office TV 4.4+): asked once here, at setup, so a meeting never
+        // stops for Android's question. Android remembers the answer.
+        LinearLayout cam = vbox();
+        cam.addView(ui.text("Allow the TV camera", 18, UiKit.FG, true), fill(0, 0, 0, ui.dp(4)));
+        cam.addView(ui.text("For video meetings from the laptop (Google Meet, Zoom, Teams). Allow it once: "
+                + "choose “Allow” or “While using the app”, not “Only this time”.", 15, UiKit.MUTED, false), fill(0, 0, 0, ui.dp(10)));
+        cameraButton = ui.button("Allow the TV camera", 15, true, v -> askCamera(true));
+        cam.addView(cameraButton, wrapLp());
+        cameraSection = cam;
+        c.addView(cam, fill(0, ui.dp(16), 0, 0));
         return c;
+    }
+
+    // ---------- the TV camera permission (asked once, at setup) ----------
+
+    /** True when this TV has a camera (built in or USB) and Office TV may not use it yet. */
+    private boolean needsCamera() {
+        // Debug builds (CI emulators have a virtual camera): no question over the home screen the tests check.
+        if (Build.VERSION.SDK_INT < 23 || Device.isPhone(this) || BuildConfig.DEBUG) return false;
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            boolean has = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
+                    || (Build.VERSION.SDK_INT >= 20 && pm.hasSystemFeature("android.hardware.camera.external"));
+            return has && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Android's camera question. byHand: the button (if Android no longer shows the question, because it was
+     * refused with "Don't ask again", the app's settings page opens instead).
+     */
+    private void askCamera(boolean byHand) {
+        if (!needsCamera()) return;
+        if (byHand && Prefs.cameraAsked(this) && !shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)) {
+            openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        Prefs.setCameraAsked(this);
+        try {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA_SETUP);
+        } catch (RuntimeException e) {
+            CrashLog.note(this, "Camera question: " + e);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode == REQ_CAMERA_SETUP) refresh();
     }
 
     private View howCard() {
@@ -503,7 +556,20 @@ public class MainActivity extends Activity {
                 engineSection.setLayoutParams(elp);
             }
         }
-        boolean setup = needAllow || engine != null;
+        boolean needCamera = needsCamera();
+        cameraSection.setVisibility(needCamera ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) cameraSection.getLayoutParams();
+        int ctop = needAllow || engine != null ? ui.dp(16) : 0;
+        if (clp.topMargin != ctop) {
+            clp.topMargin = ctop;
+            cameraSection.setLayoutParams(clp);
+        }
+        // The first time Office TV opens on a TV with a camera: ask right away (once; then only the button).
+        if (needCamera && !Prefs.cameraAsked(this) && !askedThisStart) {
+            askedThisStart = true;
+            handler.postDelayed(() -> askCamera(false), 800);
+        }
+        boolean setup = needAllow || engine != null || needCamera;
         setupCard.setVisibility(setup ? View.VISIBLE : View.GONE);
         // Two columns: the setup card takes the place of "How it works". One column: both, setup first.
         howCard.setVisibility(twoCols && setup ? View.GONE : View.VISIBLE);

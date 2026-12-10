@@ -151,6 +151,14 @@ sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the 
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
 
+## Office TV 4.7 changes (TV camera permission at setup)
+
+- The TV camera permission is asked once, when Office TV first opens on a TV with a camera (and from the
+  "Allow the TV camera" row of the setup card until it is given), not in the middle of a meeting. Choose
+  "Allow" / "While using the app", not "Only this time". Android remembers it; the app never asks again.
+- For many TVs at once, IT can grant it without anyone at the TV:
+  `adb shell pm grant com.nikhil.officetv android.permission.CAMERA`
+
 ## Office TV 4.6 changes (home screen, phones)
 
 - Opens when the TV starts: pick Office TV as the TV's home screen once (Home → Office TV → Always). On TVs

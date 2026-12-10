@@ -70,6 +70,15 @@ final class Prefs {
         }
     }
 
+    /** True once Office TV has asked Android for the TV camera (after that, only the setup button asks). */
+    static boolean cameraAsked(Context c) {
+        return p(c).getBoolean("camera_asked", false);
+    }
+
+    static void setCameraAsked(Context c) {
+        p(c).edit().putBoolean("camera_asked", true).apply();
+    }
+
     static boolean keepAwake(Context c) {
         return p(c).getBoolean("keep_awake", true);
     }
