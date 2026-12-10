@@ -114,6 +114,7 @@ public class MainActivity extends Activity {
         if (state == null && openedFromLauncher(getIntent())) RelayManager.opened(this, "opened");
         ControlService.start(this);
         RelayManager.start(this);
+        HomeScreen.offer(this);
         ui = new UiKit(this);
         float vw = ui.widthDp / ui.scale;
         twoCols = vw >= 820 && ui.widthDp > ui.heightDp * 1.2f;
@@ -421,7 +422,7 @@ public class MainActivity extends Activity {
         });
         renameButton = ui.button("Rename TV", 15, false, v -> renameDialog());
         newCodeButton = ui.button("New TV code", 15, false, v -> newCodeDialog());
-        tvAppsButton = ui.button("TV apps", 15, false, v -> openTvApps());
+        tvAppsButton = ui.button("Other TV apps", 15, false, v -> openTvApps());
         Button[] bs = {awakeButton, renameButton, newCodeButton, tvAppsButton};
         for (int i = 0; i < bs.length; i++) {
             LinearLayout.LayoutParams lp;
@@ -564,7 +565,7 @@ public class MainActivity extends Activity {
                 col = UiKit.WARN;
             } else {
                 text = "Online · Ready for screen sharing";
-                hint = "Waiting for a laptop.";
+                hint = PhoneServer.ENABLED ? "Waiting for a laptop or phone." : "Waiting for a laptop.";
                 col = UiKit.OK;
             }
         } else if (s == RelayClient.State.RATE_LIMITED) {
@@ -604,50 +605,14 @@ public class MainActivity extends Activity {
 
     // ---------- Office TV as the TV's home screen ----------
 
-    /** True when Office TV is the TV's default home screen (it opens when the TV starts and on Home). */
-    private boolean isDefaultHome() {
-        try {
-            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-            android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(home,
-                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-            return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
-    /**
-     * The TV's own home screen (its apps, inputs and settings): the first other home app, else the TV's launcher
-     * for TV apps, else Android settings.
-     */
     private void openTvApps() {
-        android.content.pm.PackageManager pm = getPackageManager();
-        try {
-            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(home, 0)) {
-                if (r.activityInfo == null || getPackageName().equals(r.activityInfo.packageName)) continue;
-                if ("com.android.settings".equals(r.activityInfo.packageName)) continue; // the fallback "home"
-                Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                        .setClassName(r.activityInfo.packageName, r.activityInfo.name)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                return;
-            }
-        } catch (RuntimeException e) {
-            CrashLog.note(this, "TV apps: " + e);
-        }
-        try {
-            startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (ActivityNotFoundException e) {
-            CrashLog.note(this, "TV apps: no settings");
-        }
+        HomeScreen.openTvApps(this);
     }
 
     @Override
     public void onBackPressed() {
-        // The home screen has nowhere to go back to: Back keeps it (Android would only open it again).
-        if (isDefaultHome()) return;
-        super.onBackPressed();
+        // Back leaves Office TV for the TV's own apps (as the home screen it has nothing to go back to).
+        if (!HomeScreen.openTvApps(this)) super.onBackPressed();
     }
 
     @Override
@@ -683,7 +648,7 @@ public class MainActivity extends Activity {
         try {
             new AlertDialog.Builder(this)
                     .setTitle("Rename this TV")
-                    .setMessage("Laptops see this name when they connect.")
+                    .setMessage(PhoneServer.ENABLED ? "Laptops and phones see this name when they connect." : "Laptops see this name when they connect.")
                     .setView(box)
                     .setPositiveButton("Save", (dlg, w) -> {
                         String n = input.getText().toString().trim();

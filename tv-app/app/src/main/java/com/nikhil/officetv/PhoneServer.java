@@ -29,10 +29,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class PhoneServer {
     /**
-     * Phone mirroring is switched off in this version (the school shares from laptops only): the TV opens no
-     * local port and shows no phone QR code. Set to true to bring the feature back; the code is kept and tested.
+     * Phone mirroring (Office TV 4.6+ again): the same APK on an Android phone shares the phone screen to the TV
+     * over the local network after scanning the QR code on the TV. false = laptops only (no port, no QR code).
      */
-    static final boolean ENABLED = false;
+    static final boolean ENABLED = true;
 
     private static final int HANDSHAKE_TIMEOUT_MS = 4000;
     private static final int READ_TIMEOUT_MS = 12000;

@@ -71,6 +71,26 @@ public class ControlService extends Service {
         PhoneServer.start(this);
         DebugHooks.start(this);
         ServiceJob.schedule(this);
+        watchScreenOn();
+    }
+
+    /** The TV woke from standby: Office TV comes to the front (HomeScreen.tvStarted). Boot is BootReceiver. */
+    private android.content.BroadcastReceiver screenOn;
+
+    private void watchScreenOn() {
+        if (screenOn != null || Device.isPhone(this)) return;
+        screenOn = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                HomeScreen.tvStarted(c, "screen on");
+            }
+        };
+        try {
+            registerReceiver(screenOn, new android.content.IntentFilter(Intent.ACTION_SCREEN_ON));
+        } catch (RuntimeException e) {
+            screenOn = null;
+            CrashLog.note(this, "Screen-on watch: " + e);
+        }
     }
 
     @Override
@@ -137,6 +157,13 @@ public class ControlService extends Service {
 
     @Override
     public void onDestroy() {
+        if (screenOn != null) {
+            try {
+                unregisterReceiver(screenOn);
+            } catch (RuntimeException ignored) {
+            }
+            screenOn = null;
+        }
         RelayManager.stop();
         PhoneServer.stop();
         DebugHooks.stop();

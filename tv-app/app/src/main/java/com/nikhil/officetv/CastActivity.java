@@ -82,6 +82,13 @@ public class CastActivity extends Activity {
     private static String currentSession = "";
     /** Session a "cast start" asked for whose screen has not opened yet. */
     private static String expected = "";
+
+    /** True while a share is on screen or about to open (the TV waking for it must not bring up the home screen). */
+    static boolean busy() {
+        synchronized (LOCK) {
+            return !currentSession.isEmpty() || !expected.isEmpty();
+        }
+    }
     /** A "cast stop" arrived before that screen opened: close it as soon as it does. */
     private static String cancelled = "";
     private static Bitmap poster;

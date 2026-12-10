@@ -14,5 +14,7 @@ public class BootReceiver extends BroadcastReceiver {
             CrashLog.note(context, "Boot start: " + t);
         }
         ServiceJob.schedule(context);
+        HomeScreen.offer(context);
+        HomeScreen.tvStarted(context, "boot");
     }
 }

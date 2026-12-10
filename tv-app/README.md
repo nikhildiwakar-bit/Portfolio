@@ -151,6 +151,15 @@ sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the 
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
 
+## Office TV 4.6 changes (home screen, phones)
+
+- Opens when the TV starts: pick Office TV as the TV's home screen once (Home → Office TV → Always). On TVs
+  that do not allow another home screen, Office TV opens by itself when the TV starts or wakes from standby
+  (Android 10+: after the one-time "Display over other apps" / Accessibility setup on the home screen).
+- Back on the Office TV home screen, or "Other TV apps", opens the TV's own launcher (apps, inputs, settings).
+- Phones again: install the same APK on an Android phone, open it, scan the QR code on the TV (same Wi-Fi),
+  and the phone screen and sound go to the TV.
+
 ## Office TV 4.4 changes (TV camera)
 
 - While a laptop shares, its Google Meet, Zoom or Teams call can use the TV's camera instead of the laptop's.

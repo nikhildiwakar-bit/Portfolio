@@ -53,14 +53,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Office TV 4.5: can be the TV's home screen, so it opens whenever the TV starts or Home is
-                 pressed. The TV's own apps stay one button away ("TV apps"). -->
+        </activity>
+
+        <!-- Office TV as the TV's home screen: opens whenever the TV starts or Home is pressed; Back and
+             "Other TV apps" open the TV's own launcher. Off until the app sees it runs on a TV (HomeScreen),
+             so a phone with the same APK never offers it as its home app. -->
+        <activity-alias
+            android:name=".HomeScreen"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <!-- Full-screen WebRTC receiver ("Share my screen"). One at a time; a new session reuses it. -->
         <activity
