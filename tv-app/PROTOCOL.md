@@ -112,6 +112,8 @@ Status object:
 | `accessibility` | Full flavor: the Accessibility service is on. Always false in the lite flavor. |
 | `needsPermission` | Android 10+ only: true when the TV cannot open the cast screen while another app is in front (neither Accessibility nor "Display over other apps" is allowed). The TV's home screen shows the one-time setup. |
 | `keepAwake` | **Keep screen on** is enabled (default). |
+| `autoOpen` | 4.9+: how the last automatic opening at power-on / wake-up went: `"ok"` (Office TV was in front), `"blocked-setup"` (Android 10+ blocked it: the one-time setup is missing), `"lost-race"` (another app, usually the TV's launcher, stayed in front), `""` (none yet), or `"off"` (**When the TV turns on** is set to the TV's home). |
+| `homeApp` | 4.9+: Office TV is the TV's default home app. |
 | `webview` | Version of the web engine the cast screen uses ("" if unknown). |
 | `webviewOk` | False when that engine is known to be missing or older than 72 (then `cast start` fails with an update message). |
 | `casting` | A cast screen is open on the TV right now. |
@@ -259,10 +261,15 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   `sender=audio on rate=<hz> ch=<n>` or `sender=audio off reason=<api|permission|error …>` (phone role).
 - A JSON API on **127.0.0.1 only** (port 8080–8090; reach it with `adb forward`), header `X-Token: <t>`:
   `GET /api/status` (status object + `code`, `relay`, `relayDetail`, `castSession`,
-  `canOpenFromBackground`, `inForeground`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
+  `canOpenFromBackground`, `inForeground`, 4.9: `resumed`, `leftOnPurpose`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
   exactly like one that came through the relay, and `POST /api/tone?ms=<n>`, which plays a 440 Hz test tone
   (stereo 48 kHz 16-bit, amplitude 12000, `USAGE_MEDIA`, capture allowed) for up to 30 s on its own thread
   (`ms=0` stops it; a new tone replaces the one playing) and logs `tone=start|done|replaced|error`.
+
+- 4.9 (power-on): `OTV_TEST home=auto-open why=<boot|a11y at boot|screen on|user present|screensaver ended|launcher shown> result=<ok|blocked-setup|lost-race> tries=<n>`
+  after the checks (or `… skip-<reason>` when nothing was opened, `… result=cancelled skip-<reason>`),
+  `home=launcher shown pkg=<p>`, `home=other tv apps`, `a11y=watching <packages>`, and
+  `POST /api/other-tv-apps`, which does what the home screen's **Other TV apps** button does.
 
 `tv-app/ci/smoke.sh` uses both on emulators, and `tv-app/ci/relay-cast.mjs` then repeats `ping` and
 `cast start/stop` through the real ntfy.sh with the website's own `tv/otv.js`. `tv-app/ci/phone-smoke.sh`

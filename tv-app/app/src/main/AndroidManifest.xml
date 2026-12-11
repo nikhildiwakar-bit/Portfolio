@@ -24,6 +24,15 @@
          (its video meeting uses it). Android asks the person at the TV the first time. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Android 11+ package visibility: the TV's home screen apps (launchers), for "Other TV apps" and for noticing a
+         launcher that takes the screen right after power-on (RemoteA11yService). Nothing else is listed. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
@@ -55,9 +64,9 @@
             </intent-filter>
         </activity>
 
-        <!-- Office TV as the TV's home screen: opens whenever the TV starts or Home is pressed; Back and
-             "Other TV apps" open the TV's own launcher. Off until the app sees it runs on a TV (HomeScreen),
-             so a phone with the same APK never offers it as its home app. -->
+        <!-- Office TV as the TV's home screen: opens whenever the TV starts or Home is pressed; Back stays on it
+             and "Other TV apps" opens the TV's own launcher. Off until the app sees it runs on a TV (HomeScreen,
+             release builds), so a phone with the same APK never offers it as its home app. -->
         <activity-alias
             android:name=".HomeScreen"
             android:enabled="false"
@@ -129,8 +138,9 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Full flavor only (removed from lite): lets Android 10+ open the cast screen on its own.
-             It receives no window content and performs no actions. -->
+        <!-- Full flavor only (removed from lite): lets Android 10+ open the cast screen on its own and bring
+             Office TV to the front when the TV is switched on. It receives no window content and performs no
+             actions; it only hears that a launcher window appeared (xml/a11y_config). -->
         <service
             android:name=".RemoteA11yService"
             android:exported="true"
@@ -144,6 +154,8 @@
                 android:resource="@xml/a11y_config" />
         </service>
 
+        <!-- Power-on (BOOT_COMPLETED, and QUICKBOOT_POWERON on TVs that start from a quick-boot image) brings
+             Office TV to the front (AutoOpen); an app update only starts the service. -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

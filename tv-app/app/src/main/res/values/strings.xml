@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Office TV</string>
-    <string name="a11y_desc">Lets Office TV open the screen-sharing view by itself when a laptop starts sharing, even while another app is on the TV. Office TV does not read, record or change anything on the screen.</string>
+    <string name="a11y_desc">Lets Office TV open the screen-sharing view by itself when a laptop starts sharing, even while another app is on the TV, and come back to the front when the TV is switched on. For that it only notices when the TV\'s home screen app opens. Office TV does not read, record or change anything on the screen.</string>
 </resources>

@@ -55,7 +55,8 @@ Android 10+ only lets an app open a full-screen view by itself if you allow it. 
 shows **Allow Office TV to open automatically**:
 
 - **OfficeTV.apk:** press **Open Accessibility settings** → **Office TV** → **On**. The service only lets the
-  app open its screen-sharing view; it reads nothing on the screen and presses nothing.
+  app open its screen-sharing view and come back to the front when the TV is switched on (it notices when the
+  TV's own home screen app opens); it reads nothing on the screen and presses nothing.
   If Android says "Restricted setting" (Android 13+), use **Use "Display over other apps" instead**.
 - **OfficeTV-lite.apk:** press **Allow "Display over other apps"** → allow Office TV.
 
@@ -68,6 +69,10 @@ The row disappears once it is done. Without it, sharing still works while the Of
   "Can't reach the connection service" (the network blocks ntfy.sh; ask IT to allow it), "Can't connect
   securely" (fix the TV's date and time), "Busy right now" (the free service's limit; it retries by itself).
 - **Keep screen on** (default on): the TV does not go to sleep.
+- **When the TV turns on** (default **Office TV**): Office TV comes to the front every time the TV is switched
+  on. Choose **TV home** to keep the TV's own home screen instead.
+- **Other TV apps:** the TV's own launcher (apps, inputs, settings). Office TV stays in the background until the
+  TV is switched off and on again. **Back** on the remote keeps the Office TV home screen.
 - **Share an Android phone:** a QR code with the TV's local address and a secret, and the TV address as text.
   It updates by itself when the TV's IP address changes.
 - **Rename TV:** the name laptops and phones see, for example "Conference Room".
@@ -78,6 +83,80 @@ The row disappears once it is done. Without it, sharing still works while the Of
   (for support).
 
 Office TV starts by itself when the TV powers on or the app is updated, and keeps running in the background.
+To make sure it is what the TV shows after every power-on, see the next section.
+
+## Make Office TV open when the TV turns on (all brands)
+
+Office TV 4.9 brings itself to the front every time the TV is switched on: with the remote (standby) or with the
+wall switch (a full start). The same APK works on Xiaomi, TCL, Sony, OnePlus, Hisense and other Android TV /
+Google TV sets. Each TV needs a few one-time steps, because every brand adds its own power and app settings.
+
+**With the remote, at each TV:**
+
+1. Install `OfficeTV.apk` (4.9 or newer) and open **Office TV** once.
+2. If the orange **ONE-TIME SETUP** card shows **Allow Office TV to open automatically**: press **Open
+   Accessibility settings** → **Office TV** → **On**.
+   - If Android says **"Restricted setting"** (Android 13 and newer): open Settings → Apps → Office TV, press the
+     menu (⋮) and choose **Allow restricted settings**, then turn Office TV on in Accessibility again.
+   - If there is no such menu: press **Use "Display over other apps" instead**, or install `OfficeTV-lite.apk`,
+     or use the adb steps below.
+3. If the card shows **Start Office TV when the TV turns on**: press **Make Office TV the home app** and allow it
+   (or, if Android asks for a home app, choose **Office TV** → **Always**). Many Google TV models do not allow
+   another home app; that is fine, Office TV still comes to the front by itself.
+4. In the TV's power settings (names differ by brand):
+   - **Energy saver / Turn off display / Auto power off:** **Never** (otherwise the TV switches its screen off
+     during a meeting).
+   - **Quick start / Instant power on / Fast start:** **On** (the remote then puts the TV in standby, and Office TV
+     is back within seconds).
+   - **Power on behaviour / Power-on input / Boot to:** the last app used, or the TV's home. Not an HDMI input or
+     the TV tuner.
+   - Leave **Keep screen on** in Office TV at **On**.
+5. TVs with their own app manager or cleaner (Xiaomi, TCL and others; it may be called Security, TV Manager,
+   Autostart or Memory cleaner): allow Office TV to **start automatically**, and take it out of any **clean apps
+   on standby**, boost or memory-cleaner list. Where there is a battery or power optimisation list, set Office TV
+   to **Don't optimise**.
+6. Test: switch the TV off with the remote, wait 2 minutes, switch it on: Office TV should be on screen within
+   about 5 seconds. Switch it off at the wall and on again: Office TV within 1–2 minutes. The small line at the
+   bottom of the Office TV screen then says **Auto-open: ok**. If it says "blocked by Android", step 2 is not
+   done; "another app stayed in front" means the TV's own launcher won: check steps 3–5.
+
+**With adb (IT, for many TVs):** turn on Developer options → USB or network debugging on the TV once, then from a
+computer:
+
+```
+adb connect <TV IP address>:5555
+adb install -r OfficeTV.apk
+adb shell monkey -p com.nikhil.officetv -c android.intent.category.LEANBACK_LAUNCHER 1   # open once (offers the home app)
+adb shell appops set com.nikhil.officetv SYSTEM_ALERT_WINDOW allow                     # "Display over other apps"
+adb shell appops set com.nikhil.officetv ACCESS_RESTRICTED_SETTINGS allow              # Android 13+ only
+adb shell settings get secure enabled_accessibility_services
+#   add Office TV to what that printed, separated by ':' (do not remove TalkBack or other services), e.g.:
+adb shell settings put secure enabled_accessibility_services <what it printed>:com.nikhil.officetv/com.nikhil.officetv.RemoteA11yService
+adb shell settings put secure accessibility_enabled 1
+adb shell cmd package set-home-activity com.nikhil.officetv/com.nikhil.officetv.HomeScreen   # Android 7+
+#   Android 10+ alternative: adb shell cmd role add-role-holder android.app.role.HOME com.nikhil.officetv
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME   # check
+adb shell pm grant com.nikhil.officetv android.permission.CAMERA
+adb shell dumpsys deviceidle whitelist +com.nikhil.officetv
+```
+
+If `enabled_accessibility_services` printed `null` or nothing, put only
+`com.nikhil.officetv/com.nikhil.officetv.RemoteA11yService`. If the home app cannot be set (many Google TV models),
+the Accessibility or "Display over other apps" step is what brings Office TV back. To undo the home app, run
+`set-home-activity` again with the TV's own launcher (the component that `resolve-activity` printed before).
+Vendor app managers and power settings (steps 4–5 above) still have to be set on the TV itself.
+
+Last resort, only on dedicated meeting-room TVs where the Google TV home keeps winning:
+`adb shell pm disable-user --user 0 <launcher package>` removes the TV's own home screen (undo:
+`adb shell pm enable <launcher package>`). The TV's apps, inputs and settings shortcuts may then be harder to reach.
+
+**How it works:** when the TV starts, wakes from standby or leaves the screensaver, Office TV opens its home screen,
+checks after 1, 3, 7 and 12 seconds that it is really in front and tries again (at most 3 more times). In the 20
+seconds after the TV is switched on, the Accessibility service also notices the TV's launcher taking the screen
+and brings Office TV back (at most 3 times). It never switches a TV on, never opens during a screen share or phone
+mirroring, and stays away after **Other TV apps** until the TV is switched off and on again. The home screen's
+bottom line and the status (`autoOpen`, `homeApp`) show the last result. **Home** during a screen share leaves
+the share (it ends at once or within 30 seconds); Office TV never does that by itself.
 
 ## Troubleshooting
 
@@ -150,6 +229,19 @@ apps that forbid recording) and stay silent on the TV. On Android 5–9 phones m
 sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the same connection as the picture
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
+
+## Office TV 4.9 changes (Office TV whenever the TV turns on)
+
+- Office TV comes to the front whenever the TV is switched on: at start-up (also before Android's late
+  "boot completed"), after standby, after the screensaver, and when the TV's own launcher grabs the screen right
+  after power-on. It checks that it really is in front and tries again; the result is on the home screen's bottom
+  line ("Auto-open: ok") and in the status (`autoOpen`, `homeApp`). See "Make Office TV open when the TV turns on".
+- New setting **When the TV turns on: Office TV / TV home**, and a setup row **Start Office TV when the TV turns
+  on** that asks Android to make Office TV the home app where the TV allows it.
+- **Back** on the Office TV home screen stays there again; **Other TV apps** is the way to the TV's own apps (Office
+  TV then stays away until the next power-on).
+- A service restart while the TV is in standby (power back at night) no longer switches the screen on.
+- Automatic openings keep the TV code (they no longer look like an opening from the launcher).
 
 ## Office TV 4.8 changes (alerts on the sending device)
 
@@ -226,7 +318,8 @@ with the picture. A TV with an older Office TV shows the picture without sound.
   `PhoneSendActivity`, `PhoneSendService`, `PhoneAudioCapture` (phone), `Qr` (QR code and LAN address).
   `MainActivity` (home screen), `CastActivity` (WebRTC receiver in a WebView), `Commands` (`ping`, `cast`),
   `RelayManager` + `relay/` (pure-Java ntfy client and crypto), `ControlService` (foreground service, Wi-Fi
-  lock, keep-awake), `BootReceiver` + `ServiceJob` (start at boot / watchdog), `CrashLog`, `Tls`.
+  lock, keep-awake), `BootReceiver` + `ServiceJob` (start at boot / watchdog), `HomeScreen` + `AutoOpen` +
+  `AutoOpenPolicy` (Office TV in front at every power-on; the rules are pure Java), `CrashLog`, `Tls`.
   `src/debug/DebugHooks` adds test log lines and a loopback-only test API (status, commands, a test tone);
   `src/release` has no-op stubs.
 - Protocol: [`PROTOCOL.md`](PROTOCOL.md). The website (`../tv/`) implements the other side.
@@ -236,7 +329,8 @@ with the picture. A TV with an older Office TV shows the picture without sound.
   - `sh tests/compile-check.sh` compiles all app sources (debug and release) against the Android 13 jar and
     rejects APIs missing on Android 5 → `COMPILE OK`.
   - `bash tests/jvm/run.sh`: relay client against a fake ntfy (https and http), test vectors, and the app's
-    command contract (`tests/jvm/app/CommandsTest.java`), and the phone mirroring handshake, framing, CONFIG,
+    command contract (`tests/jvm/app/CommandsTest.java`), the power-on rules (`tests/jvm/app/AutoOpenPolicyTest.java`,
+    a decision table), and the phone mirroring handshake, framing, CONFIG,
     AUDIO_CONFIG and AUDIO, Annex-B, QR link and a TCP loopback session
     (`tests/jvm/mirror/MirrorProtocolTest.java`). Needs the org.json,
     android-all and ZXing core jars (see the script header).
@@ -244,8 +338,11 @@ with the picture. A TV with an older Office TV shows the picture without sound.
 - Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, both flavors):
   `ci/smoke.sh` installs the debug APK, checks the home screen (code, link, no overlapping text), crashes and
   ANRs, the removed commands, screen sharing from the background (one screen per session, Back, stop), that the
-  relay reaches CONNECTED, and a real encrypted `ping` + `cast start/stop` through ntfy.sh with
-  `ci/relay-cast.mjs` (network problems and HTTP 429 are warnings). Screenshots are published as the
+  relay reaches CONNECTED, a real encrypted `ping` + `cast start/stop` through ntfy.sh with
+  `ci/relay-cast.mjs` (network problems and HTTP 429 are warnings), and power (4.9): standby and wake-up
+  (`KEYCODE_SLEEP`/`KEYCODE_WAKEUP`) with the launcher or Office TV on top (same TV code), wake-up followed by Home,
+  a `QUICKBOOT_POWERON` broadcast, a TV in standby is never switched on (also when the app restarts in standby),
+  Back stays on the home screen, and no bounce-back after **Other TV apps**. Screenshots are published as the
   `ci-screens` pre-release. On API 29, 30, 33 and 34 `ci/phone-smoke.sh` then mirrors the emulator to itself
   over 127.0.0.1 (PROJECT_MEDIA granted with appops, RECORD_AUDIO with `pm grant`) and checks the handshake,
   that `PhoneMirrorActivity` resumes and decodes frames, that the phone sends its sound and the TV plays it (a

@@ -48,6 +48,40 @@ wake_and_unlock() {
     S svc power stayon true >/dev/null
 }
 
+# ---------- power: standby and wake-up (the remote's power key) ----------
+
+# wakefulness: Awake, Asleep, Dozing or Dreaming ('dumpsys power' mWakefulness), or nothing.
+wakefulness() { S dumpsys power | sed -nE 's/^[[:space:]]*mWakefulness=([A-Za-z]+).*/\1/p' | head -n 1; }
+screen_asleep() { case $(wakefulness) in Asleep | Dozing) return 0 ;; esac; return 1; }
+screen_awake() { [ "$(wakefulness)" = Awake ]; }
+
+# no_lock_screen: no lock screen after standby (it would cover every app; TVs have none).
+no_lock_screen() {
+    S locksettings set-disabled true >/dev/null 2>&1        # Android 8+
+    S settings put secure lockscreen.disabled 1 >/dev/null 2>&1  # older images
+}
+
+# tv_sleep: standby like the remote's power key (KEYCODE_SLEEP; POWER as a fallback). True once asleep.
+tv_sleep() {
+    S input keyevent 223 >/dev/null
+    wait_until 10 screen_asleep && return 0
+    S input keyevent 26 >/dev/null
+    wait_until 10 screen_asleep
+}
+
+# tv_wake: KEYCODE_WAKEUP, then any lock screen is dismissed. True once awake; WAKE_AT = when (date +%s).
+tv_wake() {
+    S input keyevent 224 >/dev/null
+    WAKE_AT=$(date +%s)
+    wait_until 10 screen_awake || return 1
+    if [ "${SDK:-0}" -ge 26 ]; then
+        S wm dismiss-keyguard >/dev/null
+    elif S dumpsys window policy | grep -q 'mShowingLockscreen=true'; then
+        S input keyevent 82 >/dev/null  # MENU dismisses a non-secure lock screen on old images
+    fi
+    return 0
+}
+
 # A random cast session id (12-32 chars of [a-z0-9], PROTOCOL.md section 8).
 new_session() { printf 'ci%s\n' "$(head -c 64 /dev/urandom | od -An -tx1 | tr -dc 'a-f0-9' | head -c 14)"; }
 
@@ -95,6 +129,7 @@ resumed_is_ours() { RESUMED=$(resumed_activity); [ "${RESUMED%%/*}" = "$PKG" ]; 
 resumed_is_main() { RESUMED=$(resumed_activity); [ "$RESUMED" = "$MAIN_ACT" ]; }
 resumed_is_cast() { RESUMED=$(resumed_activity); [ "$RESUMED" = "$CAST_ACT" ]; }
 resumed_is_home() { RESUMED=$(resumed_activity); [ -n "$RESUMED" ] && is_home "$RESUMED"; }
+resumed_not_ours() { RESUMED=$(resumed_activity); [ -n "$RESUMED" ] && [ "${RESUMED%%/*}" != "$PKG" ]; }
 
 # Launcher packages: the one on screen after HOME, plus what the system resolves HOME to (Android 7+).
 detect_home() {

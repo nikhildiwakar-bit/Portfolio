@@ -91,6 +91,13 @@ public class MainActivity extends Activity {
     private static final int REQ_CAMERA_SETUP = 42;
     private TextView allowText, allowHint, engineText;
     private Button allowPrimary, allowSecondary, engineButton, awakeButton, renameButton, newCodeButton, tvAppsButton;
+    /** Office TV 4.9: "When the TV turns on" (settings) and "Make Office TV the home app" (setup card). */
+    private Button autoOpenButton, homeButton;
+    private View homeSection;
+    private TextView homeHint;
+    /** Set when the TV did not make Office TV its home app (shown until this screen closes). */
+    private String homeHintText;
+    private static final int REQ_HOME_ROLE = 43;
     private long offlineSince;
     private boolean engineStoreFailed, settingsFailed;
     /** WebViewInfo.problem(), refreshed with the rest of the screen every few seconds. */
@@ -340,7 +347,70 @@ public class MainActivity extends Activity {
         cam.addView(cameraButton, wrapLp());
         cameraSection = cam;
         c.addView(cam, fill(0, ui.dp(16), 0, 0));
+
+        // Office TV 4.9: as the TV's home app, Android itself opens Office TV at every power-on (the strongest way;
+        // without it Office TV brings itself to the front, see AutoOpen). Only where the TV offers it.
+        LinearLayout home = vbox();
+        home.addView(ui.text("Start Office TV when the TV turns on", 18, UiKit.FG, true), fill(0, 0, 0, ui.dp(4)));
+        home.addView(ui.text("Make Office TV the TV's home app, so the TV opens it by itself every time it is "
+                + "switched on.", 15, UiKit.MUTED, false), fill(0, 0, 0, ui.dp(10)));
+        homeButton = ui.button("Make Office TV the home app", 15, true, v -> askHomeApp());
+        home.addView(homeButton, wrapLp());
+        homeHint = ui.text("", 13, UiKit.MUTED, false);
+        homeHint.setVisibility(View.GONE);
+        home.addView(homeHint, fill(0, ui.dp(8), 0, 0));
+        homeSection = home;
+        c.addView(home, fill(0, ui.dp(16), 0, 0));
         return c;
+    }
+
+    // ---------- Office TV as the TV's home app (asked once, at setup) ----------
+
+    /** True while the TV offers Office TV as a home app, it is not the home app yet and it was not refused. */
+    private boolean needsHome() {
+        if (Device.isPhone(this) || HomeScreen.isDefault(this)) return false;
+        return homeHintText != null || (HomeScreen.offered(this) && !Prefs.homeAppAsked(this));
+    }
+
+    /**
+     * Android 10+: asks for the home role (Android's own question). Android 5-9, or no such question: the TV's
+     * "Home app" settings. If the TV has neither, a short hint says that Office TV still opens by itself.
+     */
+    private void askHomeApp() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)
+                        && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)) {
+                    startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), REQ_HOME_ROLE);
+                    return;
+                }
+            } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException e) {
+                CrashLog.note(this, "Home app question: " + e);
+            }
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            // Not refused yet: the row stays until Office TV is the home app (or the next refusal).
+        } catch (ActivityNotFoundException | SecurityException e) {
+            homeRefused();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_HOME_ROLE && !HomeScreen.isDefault(this)) homeRefused();
+        refresh();
+    }
+
+    /** The TV did not make Office TV its home app: say what still works, and do not ask again after this screen. */
+    private void homeRefused() {
+        Prefs.setHomeAppAsked(this);
+        homeHintText = "This TV did not make Office TV its home app. Office TV still comes to the front by itself "
+                + "when the TV is switched on" + (needsAllow() ? " once the setup above is done." : ".")
+                + " IT can also set it with adb (see the Office TV guide).";
+        refresh();
     }
 
     // ---------- the TV camera permission (asked once, at setup) ----------
@@ -462,10 +532,11 @@ public class MainActivity extends Activity {
                 + " · same Wi-Fi as the phone");
     }
 
-    /** Keep screen on, Rename TV, New TV code: one row when there is room, else stacked. */
+    /**
+     * Keep screen on, When the TV turns on, Rename TV, New TV code, Other TV apps: two rows when there is room
+     * (the two switches, then the three actions), else stacked.
+     */
     private View settingsRow(boolean roomy) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(roomy ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         awakeButton = ui.button("", 15, false, v -> {
             boolean on = !Prefs.keepAwake(this);
             Prefs.setKeepAwake(this, on);
@@ -473,18 +544,32 @@ public class MainActivity extends Activity {
             if (svc != null) svc.applyKeepAwake();
             refresh();
         });
+        autoOpenButton = ui.button("", 15, false, v -> {
+            Prefs.setAutoOpen(this, !Prefs.autoOpen(this));
+            refresh();
+        });
         renameButton = ui.button("Rename TV", 15, false, v -> renameDialog());
         newCodeButton = ui.button("New TV code", 15, false, v -> newCodeDialog());
         tvAppsButton = ui.button("Other TV apps", 15, false, v -> openTvApps());
-        Button[] bs = {awakeButton, renameButton, newCodeButton, tvAppsButton};
+        if (!roomy) {
+            LinearLayout col = vbox();
+            Button[] bs = {awakeButton, autoOpenButton, renameButton, newCodeButton, tvAppsButton};
+            for (int i = 0; i < bs.length; i++) col.addView(bs[i], fill(0, i == 0 ? 0 : ui.dp(8), 0, 0));
+            return col;
+        }
+        LinearLayout rows = vbox();
+        rows.addView(buttonRow(new Button[] {awakeButton, autoOpenButton}, new float[] {1f, 1.3f}), fill(0, 0, 0, ui.dp(10)));
+        rows.addView(buttonRow(new Button[] {renameButton, newCodeButton, tvAppsButton}, new float[] {1f, 1f, 1f}),
+                fill(0, 0, 0, 0));
+        return rows;
+    }
+
+    private LinearLayout buttonRow(Button[] bs, float[] weights) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < bs.length; i++) {
-            LinearLayout.LayoutParams lp;
-            if (roomy) {
-                lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, i == 0 ? 1.35f : 1f);
-                lp.setMargins(i == 0 ? 0 : ui.dp(5), 0, i == bs.length - 1 ? 0 : ui.dp(5), 0);
-            } else {
-                lp = fill(0, i == 0 ? 0 : ui.dp(8), 0, 0);
-            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weights[i]);
+            lp.setMargins(i == 0 ? 0 : ui.dp(5), 0, i == bs.length - 1 ? 0 : ui.dp(5), 0);
             row.addView(bs[i], lp);
         }
         return row;
@@ -531,6 +616,8 @@ public class MainActivity extends Activity {
 
         boolean keepAwake = Prefs.keepAwake(this);
         put(awakeButton, keepAwake ? "Keep screen on: On" : "Keep screen on: Off");
+        boolean autoOpen = Prefs.autoOpen(this);
+        put(autoOpenButton, autoOpen ? "When the TV turns on: Office TV" : "When the TV turns on: TV home");
         if (keepAwake) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -569,7 +656,18 @@ public class MainActivity extends Activity {
             askedThisStart = true;
             handler.postDelayed(() -> askCamera(false), 800);
         }
-        boolean setup = needAllow || engine != null || needCamera;
+        boolean needHome = needsHome();
+        homeSection.setVisibility(needHome ? View.VISIBLE : View.GONE);
+        homeButton.setVisibility(homeHintText == null ? View.VISIBLE : View.GONE);
+        put(homeHint, homeHintText == null ? "" : homeHintText);
+        homeHint.setVisibility(homeHintText == null ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams hlp = (LinearLayout.LayoutParams) homeSection.getLayoutParams();
+        int htop = needAllow || engine != null || needCamera ? ui.dp(16) : 0;
+        if (hlp.topMargin != htop) {
+            hlp.topMargin = htop;
+            homeSection.setLayoutParams(hlp);
+        }
+        boolean setup = needAllow || engine != null || needCamera || needHome;
         setupCard.setVisibility(setup ? View.VISIBLE : View.GONE);
         // Two columns: the setup card takes the place of "How it works". One column: both, setup first.
         howCard.setVisibility(twoCols && setup ? View.GONE : View.VISIBLE);
@@ -590,6 +688,17 @@ public class MainActivity extends Activity {
         if (sleepMin > 0) {
             d.append("\nThis TV turns its screen off after ").append(sleepMin).append(sleepMin == 1 ? " minute" : " minutes")
                     .append(" without the remote, even during a meeting. Set Settings > Energy saver (or Power) to Never.");
+        }
+        // Office TV 4.9: did Office TV come to the front the last time the TV was switched on?
+        if (!autoOpen) {
+            d.append("\nWhen the TV turns on: the TV's own home screen (Office TV stays in the background).");
+        } else {
+            String ao = Prefs.lastAutoOpenText(this);
+            boolean homeApp = HomeScreen.isDefault(this);
+            if (ao != null || homeApp) {
+                d.append("\nAuto-open: ").append(ao != null ? ao : "not needed yet");
+                if (homeApp) d.append("  ·  Office TV is the TV's home app");
+            }
         }
         put(diag, d);
 
@@ -671,14 +780,15 @@ public class MainActivity extends Activity {
 
     // ---------- Office TV as the TV's home screen ----------
 
+    /** "Other TV apps": the deliberate way out. Office TV does not come back until the TV is switched off and on. */
     private void openTvApps() {
-        HomeScreen.openTvApps(this);
+        HomeScreen.leaveForTvApps(this);
     }
 
     @Override
     public void onBackPressed() {
-        // Back leaves Office TV for the TV's own apps (as the home screen it has nothing to go back to).
-        if (!HomeScreen.openTvApps(this)) super.onBackPressed();
+        // Office TV 4.9: Back stays on the home screen (as in 4.5), so one stray press never leaves the TV on its
+        // own launcher. "Other TV apps" is the way out.
     }
 
     @Override
@@ -696,6 +806,7 @@ public class MainActivity extends Activity {
         holdTop = !twoCols;
         if (allowSection.isShown()) allowPrimary.requestFocus();
         else if (engineSection.isShown() && engineButton.isShown()) engineButton.requestFocus();
+        else if (homeSection.isShown() && homeButton.isShown()) homeButton.requestFocus();
         else renameButton.requestFocus();
     }
 
