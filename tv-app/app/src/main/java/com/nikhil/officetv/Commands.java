@@ -114,7 +114,15 @@ final class Commands implements RelayClient.SlotHandler {
                 break;
         }
         JSONObject r = open(session, owner, ticket, from);
-        if (!r.optBoolean("ok", false)) QueueManager.startFailed(session);
+        if (!r.optBoolean("ok", false)) {
+            QueueManager.startFailed(session);
+            // A planned after-meeting code renewal waited for this start; it did not happen, so it may go ahead.
+            try {
+                RelayManager.meetingEnded(ctx);
+            } catch (RuntimeException e) {
+                CrashLog.note(ctx, "Code renewal after a failed start: " + e);
+            }
+        }
         return r;
     }
 

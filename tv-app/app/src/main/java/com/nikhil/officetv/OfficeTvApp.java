@@ -50,12 +50,12 @@ public class OfficeTvApp extends Application {
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityStarted(Activity a) {
-                started++;
+                if (started++ == 0) Prefs.setInFront(OfficeTvApp.this, true);
             }
 
             @Override
             public void onActivityStopped(Activity a) {
-                if (started > 0) started--;
+                if (started > 0 && --started == 0) Prefs.setInFront(OfficeTvApp.this, false);
             }
 
             @Override
@@ -88,7 +88,9 @@ public class OfficeTvApp extends Application {
             if (pm != null) on = pm.isInteractive();
         } catch (RuntimeException ignored) {
         }
-        if (on) AutoOpen.bringToFront(this, "after a problem");
+        // Only when Office TV was on screen when its process died: not over YouTube or an input someone chose
+        // while a share was hidden (Android may close a hidden Office TV for memory).
+        if (on && Prefs.wasInFront(this)) AutoOpen.bringToFront(this, "after a problem");
     }
 
     /** Android is short of memory: noted for the Problem report (the web engine is the first thing it would close). */

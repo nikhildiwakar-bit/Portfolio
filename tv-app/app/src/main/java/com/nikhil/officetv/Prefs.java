@@ -351,4 +351,13 @@ final class Prefs {
     static void setQueueSiteSeen(Context c, boolean seen) {
         p(c).edit().putBoolean("queue_site_seen", seen).apply();
     }
+
+    /** Office TV 4.9: an Office TV screen is started (visible); kept across a process death (OfficeTvApp.afterProblem). */
+    static void setInFront(Context c, boolean on) {
+        p(c).edit().putBoolean("in_front", on).apply();
+    }
+
+    static boolean wasInFront(Context c) {
+        return p(c).getBoolean("in_front", false);
+    }
 }

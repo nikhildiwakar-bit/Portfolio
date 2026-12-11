@@ -561,6 +561,9 @@ final class QueueManager {
     // ---------------------------------------------------------------- the line moves on
 
     /** Moves the line on (every second while it has people), sends pushes, saves, updates the screens. */
+    /** The line was empty after the last step (see step()). */
+    private static boolean lastStepEmpty = true;
+
     private static void step() {
         if (!lineMode(app)) {
             notifyListeners();
@@ -574,10 +577,13 @@ final class QueueManager {
         String calledCode = "";
         synchronized (LOCK) {
             LineModel m = model();
-            boolean wasEmpty = m.isEmpty();
+            // Compared with the last step, not only this one: a leave, Remove, Skip or the TV ending the last turn
+            // empties the line before this step runs, and the after-meeting code renewal must still follow.
             m.tick(tvFree, screen, phone);
             p = m.drain();
-            empty = m.isEmpty() && !wasEmpty;
+            boolean nowEmpty = m.isEmpty();
+            empty = nowEmpty && !lastStepEmpty;
+            lastStepEmpty = nowEmpty;
             LineModel.Entry c = m.called();
             if (c != null) calledCode = c.code;
         }

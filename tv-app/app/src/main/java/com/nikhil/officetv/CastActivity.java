@@ -631,8 +631,9 @@ public class CastActivity extends Activity {
         if (!d.allowed()) {
             CrashLog.note(this, "Cast refused: TV busy (" + d.detail + "); new session " + shortId(s) + ".");
             DebugHooks.event("cast=refused session=" + s);
+            // A fresh screen with nothing on it (its start was withdrawn meanwhile) must not stay black.
+            if (web == null && currentSession().isEmpty()) finish();
             return; // the meeting on screen goes on
-
         }
         if (!replaced.isEmpty()) {
             CrashLog.note(this, "Cast replaced: session " + shortId(replaced) + " by " + shortId(s) + " (" + d.detail + ").");
