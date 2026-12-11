@@ -324,3 +324,40 @@ test('detail rows: codec, resolution, fps, bitrate, encoder, limit, round trip, 
     assert.equal(early.tvfps, 'Waiting for the TV…');
     assert.equal(early.delay, 'Waiting for the TV…');
 });
+
+test('the Picture row: the size sent at best and its frame rate limit, with the reason when it is lower', () => {
+    const val = (tx, rx) => Object.fromEntries(connectionRows(tx, rx === undefined ? RX() : rx).map(r => [r.k, r.value]));
+    const lab = Object.fromEntries(connectionRows(TX(), RX()).map(r => [r.k, r.label]));
+    assert.equal(lab.picture, 'Picture');
+    assert.equal(val(TX({ srcWidth: 1920, srcHeight: 1080, maxFps: 60, busy: false })).picture, '1920 x 1080 at up to 60 fps');
+    // A busy laptop sends fewer frames, never a smaller picture.
+    assert.equal(val(TX({ srcWidth: 1920, srcHeight: 1080, maxFps: 30, busy: true })).picture, '1920 x 1080 at up to 30 fps (this laptop is busy)');
+    // Direct video from a laptop that cannot encode the full size: the 1280 x 720 it really sends.
+    assert.equal(val(TX({ direct: true, small: true, width: 1280, height: 720, srcWidth: 1920, srcHeight: 1080, maxFps: 30 })).picture,
+        '1280 x 720 at up to 30 fps (this laptop has no video encoder for the full size)');
+    // Software encoder at full size (30 fps by design): not busy, no reason.
+    assert.equal(val(TX({ direct: true, small: false, width: 1920, height: 1080, srcWidth: 1920, srcHeight: 1080, maxFps: 30 })).picture, '1920 x 1080 at up to 30 fps');
+    // Older numbers without a limit: just the size; nothing captured yet: "…".
+    assert.equal(val(TX()).picture, '2560 x 1440');
+    assert.equal(val(TX({ srcWidth: 0, srcHeight: 0 }), null).picture, '…');
+});
+
+test('verdict: direct video at 1280 x 720 names the reason; a busy laptop says it sends fewer frames', () => {
+    let v = connectionVerdict(TX({ direct: true, small: true, width: 1280, height: 720, srcWidth: 1920, srcHeight: 1080 }), RX());
+    assert.ok(v.hints.includes('Sending 1280 x 720: this laptop has no video encoder for the full 1920 x 1080, so small text is less sharp'), JSON.stringify(v.hints));
+    assert.ok(!v.hints.some(h => /less than the captured/.test(h)));
+    assert.equal(v.level, 'warn');
+    // The WebRTC picture scaled to a small TV keeps the old hint.
+    v = connectionVerdict(TX({ width: 1280, height: 720, srcWidth: 1920, srcHeight: 1080 }), RX());
+    assert.ok(v.hints.includes('Sending 1280 x 720, less than the captured 1920 x 1080'));
+    // Direct video at full size: no size hint.
+    v = connectionVerdict(TX({ direct: true, small: false, width: 1920, height: 1080, srcWidth: 1920, srcHeight: 1080 }), RX());
+    assert.ok(!v.hints.some(h => /^Sending /.test(h)));
+    v = connectionVerdict(TX({ busy: true, maxFps: 20, limit: 'none' }), RX());
+    assert.ok(v.hints.includes('This laptop is busy, so it sends at most 20 frames per second (the picture stays full size)'));
+    // The browser already says the processor is the limit: one hint, not two.
+    v = connectionVerdict(TX({ busy: true, maxFps: 20, limit: 'cpu' }), RX());
+    assert.ok(v.hints.includes('The laptop\'s processor is the limit, so it sends fewer frames per second'));
+    assert.ok(!v.hints.some(h => /^This laptop is busy/.test(h)));
+    assert.deepEqual(connectionVerdict(TX({ busy: false, maxFps: 60 }), RX()).hints, []);
+});

@@ -463,7 +463,9 @@ final class NativeVideo implements SurfaceHolder.Callback {
             if (sp[0].length > 0) f.setByteBuffer("csd-0", ByteBuffer.wrap(sp[0]));
             if (sp[1].length > 0) f.setByteBuffer("csd-1", ByteBuffer.wrap(sp[1]));
         }
-        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(1 << 20, w * h));
+        // Room for the biggest frame the laptop sends (a sharp page change at 1920 x 1080 can pass 1 MB); a frame
+        // bigger than the input buffer is lost and asks for a key frame, which would be just as big again.
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(2 << 20, w * h * 3 / 2));
         boolean ll = false;
         if (hints) {
             if (Build.VERSION.SDK_INT >= 30) {

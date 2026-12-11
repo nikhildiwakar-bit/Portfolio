@@ -6,9 +6,10 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import {
-    CODE_C, CODE_OLD, HAS_TLS, NTFY_ONLY, RECORD_DISPLAY, SHOTS, STILL_DISPLAY, acquire, assertLayout, lanIp, mqttTo, open, postedTo,
-    receiverFor, receiverPlaying, release, reset, sentTo, sleep, text, timeouts, until,
+    CODE_C, CODE_OLD, FAKE_NATIVE, HAS_TLS, NTFY_ONLY, PAGE_DISPLAY, RECORD_DISPLAY, SHOTS, STILL_DISPLAY, acquire, assertLayout, lanIp, mqttTo, open,
+    postedTo, receiverFor, receiverPlaying, release, reset, sentTo, sleep, text, timeouts, until,
 } from './harness.mjs';
+import { PUSH_OUT, REFINE_MAX } from '../../../tv/steady.js';
 import * as otv from '../../../tv/otv.js';
 import { sameNetworkAddress, withLanCandidates } from '../../../tv/cast.js';
 
@@ -214,11 +215,194 @@ test('push-out: a still slide sends a few repeats to flush the TV decoder, then 
     console.log('# still slide, steady: sent ' + on.tx.toFixed(1) + ' fps, TV decoded ' + on.tvFps.toFixed(1) + ' fps, ' + JSON.stringify(on.s));
     assert.equal(on.s.source, 'still canvas');
     assert.ok(on.s.steady && on.s.steady.frames <= 10, 'the still slide itself produced almost no frames: ' + JSON.stringify(on.s.steady));
-    assert.ok(on.s.steady.repeats >= 3 && on.s.steady.repeats <= 3 * (on.s.steady.frames + 2), 'a few push-out repeats only: ' + JSON.stringify(on.s.steady));
+    // Per new frame: PUSH_OUT repeats at once, then at most REFINE_MAX slower refinement repeats; then nothing.
+    assert.ok(on.s.steady.repeats >= PUSH_OUT && on.s.steady.repeats <= (PUSH_OUT + REFINE_MAX) * (on.s.steady.frames + 2),
+        'a few push-out and refinement repeats only: ' + JSON.stringify(on.s.steady));
     assert.ok(on.tvFps >= 0, 'TV frame rate ' + on.tvFps.toFixed(1) + ' fps');
     const off = await run(false);
     console.log('# still slide, without the steady track: sent ' + off.tx.toFixed(1) + ' fps, TV decoded ' + off.tvFps.toFixed(1) + ' fps');
     assert.equal(off.s.steady, null, 'no wrapper without MediaStreamTrackGenerator: the original track is sent');
+});
+
+// ---------- direct video (direct.js) to a TV app bridge (FAKE_NATIVE), with a 1920 x 1080 web page ----------
+
+/** Shares the 1920 x 1080 page (PAGE_DISPLAY) to a receiver with the direct video bridge; resolves once the TV decodes. */
+async function shareDirect(senderInit = [], viewport) {
+    const sender = await open({ init: [PAGE_DISPLAY, RECORD_DISPLAY].concat(senderInit) });
+    const rx = receiverFor(E.tvC, { init: [FAKE_NATIVE], viewport });
+    await shareTo(sender, CODE_C);
+    await sharing(sender);
+    const receiver = await rx.wait(1);
+    await until(() => receiver.evaluate(() => window.__native && window.__native.decoded > 0).catch(() => false), 20000, 'direct video decoded on the TV');
+    await until(() => sender.evaluate(() => !!window.__otvCastSender.direct && window.__otvCastSender.direct.config !== null), 5000, 'direct video on the laptop');
+    await until(() => sender.evaluate(() => window.__gdmPageN >= 3), 5000, 'the start-up pages drawn'); // pokes come after them
+    return { sender, receiver };
+}
+
+/** The next page on the laptop, then how sharp it is on the TV after `ms`: {n, psnr, edges}. */
+async function pokeAndMeasure(sender, receiver, ms = 2500) {
+    const n = await sender.evaluate(() => { window.__gdmPoke(); return window.__gdmPageN; });
+    await sleep(ms);
+    return Object.assign({ n }, await receiver.evaluate(k => window.__sharpness(k), n));
+}
+
+const captureInfo = sender => sender.evaluate(() => {
+    const s = window.__otvCastSender;
+    const t = s.stream.getVideoTracks()[0];
+    const d = s.direct;
+    return {
+        settings: t.getSettings(), constraints: t.getConstraints(), fpsLevel: s.fpsLevel, direct: !!d,
+        hardware: d ? d.hardware : null, small: d ? d.small : null, fps: d ? d.fps : null,
+        config: d && d.config ? { codec: d.config.codec, width: d.config.width, height: d.config.height, framerate: d.config.framerate,
+            bitrate: d.config.bitrate, contentHint: d.config.contentHint } : null,
+    };
+});
+
+// Sharp enough on the TV: luma PSNR and edge energy against the original page. In this Chromium (software OpenH264)
+// Office TV 4.9 measures about 30-31.5 dB and 0.99; 4.8 (1280 x 720, scaled up by the TV) measured 13.7 dB and 0.52.
+const SHARP_DB = 27;
+const SHARP_EDGES = 0.9;
+
+test('direct video keeps a 1920 x 1080 web page sharp on a laptop without a hardware encoder', { skip, timeout: 120000 }, async () => {
+    const { sender, receiver } = await shareDirect();
+    // This Chromium has no hardware H.264 encoder: software at the full size (Office TV 4.8: 1280 x 720 for the whole share).
+    const starts = await receiver.evaluate(() => window.__native.starts);
+    assert.deepEqual(starts[starts.length - 1], ['avc', 1920, 1080], 'the TV decoder is started at 1920 x 1080: ' + JSON.stringify(starts));
+    const cap = await captureInfo(sender);
+    assert.equal(cap.direct, true);
+    assert.equal(cap.hardware, false, 'software encoder in this test browser');
+    assert.equal(cap.small, false);
+    assert.deepEqual(cap.config, { codec: 'avc1.42E028', width: 1920, height: 1080, framerate: 30, bitrate: 6000000, contentHint: 'text' });
+    assert.equal(cap.settings.width, 1920, 'the capture keeps its full size: ' + JSON.stringify(cap.settings));
+    assert.equal(cap.settings.height, 1080);
+    const sharp = await pokeAndMeasure(sender, receiver);
+    console.log('# direct video, software 1080p: page ' + sharp.n + ' on the TV: ' + sharp.psnr.toFixed(1) + ' dB, edges ' + sharp.edges.toFixed(3)
+        + ', TV ' + JSON.stringify(await receiver.evaluate(() => window.__native)));
+    assert.ok(sharp.psnr >= SHARP_DB, 'PSNR ' + sharp.psnr.toFixed(1) + ' dB');
+    assert.ok(sharp.edges >= SHARP_EDGES, 'edge energy ' + sharp.edges.toFixed(3));
+    // Connection info: the picture row says what the TV gets.
+    const info = await sender.evaluate(async () => {
+        await window.__otvCastSender.connectionInfo();
+        await new Promise(r => setTimeout(r, 300));
+        const i = await window.__otvCastSender.connectionInfo();
+        return { picture: i.rows.find(r => r.k === 'picture').value, res: i.rows.find(r => r.k === 'res').value, hints: i.verdict.hints };
+    });
+    assert.equal(info.picture, '1920 x 1080 at up to 30 fps');
+    assert.equal(info.res, '1920 x 1080');
+    assert.ok(!info.hints.some(h => /^Sending /.test(h)), JSON.stringify(info.hints));
+    await sender.click('#stopBtn');
+    await receiverClosed(receiver);
+    await receiver.done();
+    await sender.done();
+});
+
+test('a busy laptop lowers the frame rate, never the size (no TV decoder restart); calm again, one step back up', { skip, timeout: 120000 }, async () => {
+    const { sender, receiver } = await shareDirect();
+    const startsBefore = await receiver.evaluate(() => window.__native.starts.length);
+    const steps = await sender.evaluate(async () => {
+        const s = window.__otvCastSender;
+        clearInterval(s._adaptTimer); // the test drives _adapt() itself
+        s.direct.busy = () => true;
+        const t = s.stream.getVideoTracks()[0];
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+            await s._adapt();
+            const c = t.getConstraints();
+            out.push({ fps: s.fpsLevel, max: c.frameRate && c.frameRate.max, w: c.width && c.width.max, h: c.height && c.height.max, direct: s.direct.fps });
+        }
+        return out;
+    });
+    assert.deepEqual(steps.map(x => x.fps), [60, 30, 30, 20, 20, 15, 15, 15], JSON.stringify(steps));
+    assert.deepEqual(steps.filter(x => x.max).map(x => x.max).filter((v, i, a) => a.indexOf(v) === i), [30, 20, 15], 'capture frame rate 60 -> 30 -> 20 -> 15');
+    assert.ok(steps.every(x => !x.max || (x.w === 1920 && x.h === 1080)), 'never a smaller capture: ' + JSON.stringify(steps));
+    assert.equal(steps[7].direct, 15, 'the direct encoder sends at most 15 fps');
+    const cap = await captureInfo(sender);
+    assert.equal(cap.settings.width, 1920);
+    assert.equal(cap.settings.height, 1080);
+    assert.equal(cap.config.width, 1920, 'the encoder keeps 1920 x 1080');
+    const sharp = await pokeAndMeasure(sender, receiver);
+    console.log('# busy laptop at 15 fps: ' + sharp.psnr.toFixed(1) + ' dB, edges ' + sharp.edges.toFixed(3));
+    assert.ok(sharp.psnr >= SHARP_DB && sharp.edges >= SHARP_EDGES, 'still sharp: ' + JSON.stringify(sharp));
+    assert.equal(await receiver.evaluate(() => window.__native.starts.length), startsBefore, 'the TV decoder was never restarted');
+    const picture = await sender.evaluate(async () => (await window.__otvCastSender.connectionInfo()).rows.find(r => r.k === 'picture').value);
+    assert.equal(picture, '1920 x 1080 at up to 15 fps (this laptop is busy)');
+    // Calm again: one step back up after 10 calm checks.
+    const up = await sender.evaluate(async () => {
+        const s = window.__otvCastSender;
+        s.direct.busy = () => false;
+        const out = [];
+        for (let i = 0; i < 10; i++) { await s._adapt(); out.push(s.fpsLevel); }
+        return { out, max: s.stream.getVideoTracks()[0].getConstraints().frameRate.max, direct: s.direct.fps };
+    });
+    assert.deepEqual(up.out, [15, 15, 15, 15, 15, 15, 15, 15, 15, 20]);
+    assert.equal(up.max, 20);
+    assert.equal(up.direct, 20);
+    await sender.click('#stopBtn');
+    await receiverClosed(receiver);
+    await receiver.done();
+    await sender.done();
+});
+
+test('a still page is refined after a change, then the laptop goes quiet', { skip, timeout: 120000 }, async () => {
+    const { sender, receiver } = await shareDirect();
+    await sleep(3000); // past the start-up pages
+    const count = () => sender.evaluate(() => window.__otvCastSender.direct.encoder && window.__otvCastSender.direct.frameId);
+    const before = await count();
+    const sharp = await pokeAndMeasure(sender, receiver, 2500);
+    const after = await count();
+    await sleep(3000);
+    const later = await count();
+    console.log('# refinement: ' + (after - before) + ' frames for one page change, then ' + (later - after) + ' in 3 s; '
+        + sharp.psnr.toFixed(1) + ' dB, edges ' + sharp.edges.toFixed(3));
+    assert.ok(after - before >= 1 && after - before <= 1 + PUSH_OUT + REFINE_MAX, 'frames for one change: ' + (after - before));
+    assert.equal(later, after, 'nothing sent while the page stays still');
+    assert.ok(sharp.psnr >= SHARP_DB && sharp.edges >= SHARP_EDGES, JSON.stringify(sharp));
+    await sender.click('#stopBtn');
+    await receiverClosed(receiver);
+    await receiver.done();
+    await sender.done();
+});
+
+test('after direct video stops, the WebRTC picture is full size again (the 720p limit of a weak encoder is undone)', { skip, timeout: 120000 }, async () => {
+    // A laptop whose encoder cannot do more than 1280 x 720 (hardware or software): direct video limits the capture.
+    const only720 = () => {
+        if (typeof VideoEncoder !== 'function') return;
+        const real = VideoEncoder.isConfigSupported.bind(VideoEncoder);
+        VideoEncoder.isConfigSupported = c => (c && c.width > 1280 ? Promise.resolve({ supported: false, config: c }) : real(c));
+    };
+    // A TV whose Android screen is 1920 x 1080, so the WebRTC picture afterwards is not scaled to fit (fitScale).
+    const { sender, receiver } = await shareDirect([only720], { width: 1920, height: 1080 });
+    let cap = await captureInfo(sender);
+    assert.equal(cap.small, true);
+    assert.deepEqual([cap.config.width, cap.config.height, cap.config.bitrate], [1280, 720, 4000000]);
+    assert.deepEqual(cap.constraints, { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } });
+    await until(async () => (await captureInfo(sender)).settings.width === 1280, 5000, 'capture at 1280 x 720');
+    const info = await sender.evaluate(async () => {
+        await window.__otvCastSender.connectionInfo();
+        const i = await window.__otvCastSender.connectionInfo();
+        return { picture: i.rows.find(r => r.k === 'picture').value, hints: i.verdict.hints };
+    });
+    assert.equal(info.picture, '1280 x 720 at up to 30 fps (this laptop has no video encoder for the full size)');
+    assert.ok(info.hints.some(h => /^Sending 1280 x 720: this laptop has no video encoder for the full 1920 x 1080/.test(h)), JSON.stringify(info.hints));
+    // The TV's decoder gives up: back to the WebRTC picture, at the full size again.
+    await receiver.evaluate(() => window.__otvVideoEvent('error'));
+    await until(() => sender.evaluate(() => window.__otvCastSender.direct === null), 5000, 'direct video stopped');
+    await until(async () => (await captureInfo(sender)).settings.width === 1920, 5000, 'capture at 1920 x 1080 again');
+    cap = await captureInfo(sender);
+    assert.deepEqual(cap.constraints, { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 60 } });
+    assert.equal(cap.settings.height, 1080);
+    // The WebRTC picture: the full 1920 x 1080 again (Office TV 4.8 stayed at 1280 x 720 for the rest of the share).
+    const sent = await until(async () => {
+        await sender.evaluate(() => window.__gdmPoke());
+        const v = await sender.evaluate(() => window.__otvCastSender.videoStats());
+        return v && v.width === 1920 && v;
+    }, 15000, 'the WebRTC picture at 1920 x 1080');
+    console.log('# after direct video: WebRTC ' + JSON.stringify(sent));
+    assert.equal(sent.height, 1080);
+    await sender.click('#stopBtn');
+    await receiverClosed(receiver);
+    await receiver.done();
+    await sender.done();
 });
 
 test('connection info: codec, resolution and ~30 fps from getStats; the TV\'s numbers arrive over the data channel', { skip, timeout: 90000 }, async () => {

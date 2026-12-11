@@ -382,7 +382,15 @@ export function connectionVerdict(tx, rx) {
         add('warn', 'This browser sends a still screen at only ' + f + (f === 1 ? ' frame' : ' frames') + ' per second, so changes can reach the TV late. Chrome or Edge keep it at 60');
     }
     if (tx.width && tx.srcWidth && tx.width < tx.srcWidth * 0.95) {
-        add('warn', 'Sending ' + tx.width + ' x ' + tx.height + ', less than the captured ' + tx.srcWidth + ' x ' + tx.srcHeight);
+        // tx.small (direct video): this laptop has no encoder (hardware or software) for the full size.
+        if (tx.direct && tx.small) {
+            add('warn', 'Sending ' + tx.width + ' x ' + tx.height + ': this laptop has no video encoder for the full '
+                + tx.srcWidth + ' x ' + tx.srcHeight + ', so small text is less sharp');
+        } else add('warn', 'Sending ' + tx.width + ' x ' + tx.height + ', less than the captured ' + tx.srcWidth + ' x ' + tx.srcHeight);
+    }
+    // tx.busy (set by CastSender): the laptop sends fewer frames per second; the picture keeps its size.
+    if (tx.busy && tx.limit !== 'cpu' && num(tx.maxFps) !== null) {
+        add('warn', 'This laptop is busy, so it sends at most ' + Math.round(tx.maxFps) + ' frames per second (the picture stays full size)');
     }
     if (tx.path === 'relay') add('warn', 'The picture goes through a relay server, which adds delay');
     else if (tx.path === 'router') add('warn', 'The laptop and the TV are not connected directly (different networks or Wi-Fi isolation), which adds delay');
@@ -423,6 +431,22 @@ const hwText = (name, hw, from) => {
     return name || 'Not reported';
 };
 
+/**
+ * The 'Picture' row: the size the laptop sends at best and its frame rate limit, with the reason when it is
+ * lower, e.g. '1920 x 1080 at up to 30 fps (this laptop is busy)'. Size: the captured picture, or the encode size
+ * when direct video had to use 1280 x 720 (tx.small).
+ */
+function pictureText(t) {
+    const w = t.small ? t.width : t.srcWidth;
+    const h = t.small ? t.height : t.srcHeight;
+    if (!w || !h) return '';
+    let s = w + ' x ' + h;
+    if (num(t.maxFps) !== null && t.maxFps > 0) s += ' at up to ' + Math.round(t.maxFps) + ' fps';
+    if (t.small) s += ' (this laptop has no video encoder for the full size)';
+    else if (t.busy) s += ' (this laptop is busy)';
+    return s;
+}
+
 /** Rows for the details: [{k, label, value}]. Empty values are shown as "…" (not measured yet). */
 export function connectionRows(tx, rx, verdict) {
     const rows = [];
@@ -430,6 +454,7 @@ export function connectionRows(tx, rx, verdict) {
     const t = tx || {};
     const v = verdict || connectionVerdict(tx, rx);
     row('codec', 'Codec', t.codec ? codecName(t.codec) + ' (' + t.codec + ')' : '');
+    row('picture', 'Picture', pictureText(t));
     let res = t.width && t.height ? t.width + ' x ' + t.height : '';
     if (res && t.srcWidth && (t.srcWidth !== t.width || t.srcHeight !== t.height)) res += ' (captured ' + t.srcWidth + ' x ' + t.srcHeight + ')';
     row('res', 'Resolution sent', res);

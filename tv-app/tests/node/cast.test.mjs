@@ -6,6 +6,7 @@ import {
     CastChannel, CastReceiver, CastSender, CONTENT_HINT, DEGRADATION, MAX_BITRATE, MAX_FPS, MAX_SIGNAL_PARTS, SIGNAL_CHUNK, SignalAssembler, captureScreen, decodeSignal,
     displayMediaOptions, encodeSignal, parseReceiverFragment, preferCodec, preferH264, receiverUrl, senderSupport, signalMessages,
     tuneSender, validSession, receiverCodecOrder, preferReceiveCodecs, lowLatencyReceiver, iceGathered, ICE_WAIT_MS, fitScale, QUALITY_STEPS,
+    CAPTURE_W, CAPTURE_H, ADAPT_DOWN, ADAPT_UP,
 } from '../../../tv/cast.js';
 
 const CODE = '7K3M9QX2TD';
@@ -202,7 +203,7 @@ test('channel reports relay limits', async () => {
 
 // ---------- capture options, codecs, bitrate ----------
 
-test('getDisplayMedia options: native resolution (ideal 1440p, up to 4K) at 60 fps, audio on the TV only, own tab excluded, tab switching allowed', async () => {
+test('getDisplayMedia options: up to 1920 x 1080 (CAPTURE_W x CAPTURE_H) at 60 fps, audio on the TV only, own tab excluded, tab switching allowed', async () => {
     const o = displayMediaOptions();
     assert.deepEqual(o.video, { displaySurface: 'browser', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: 60, max: 60 } });
     assert.deepEqual(o.audio, { suppressLocalAudioPlayback: true }, 'a shared tab is silent on the laptop and plays on the TV');
@@ -641,47 +642,126 @@ test('sender: the TV\'s screen size from its stats scales the picture to fit, on
     tv.rx.close();
 });
 
-test('sender: a busy computer steps the picture size down first (1080p60, 900p60, 720p60, 720p30) and back up when calm', async () => {
+test('sender: a busy computer lowers the frame rate (60, 30, 20, 15 fps), never the picture size, and steps back up when calm', async () => {
     const { tv, link, sender, stream } = await castRig();
     const constraints = [];
     stream.tracks[0].applyConstraints = async c => { constraints.push(c); };
+    stream.tracks[0].getSettings = () => ({ width: 1920, height: 1080 });
     sender.start(stream);
     await untilTrue(() => FakePC.last && FakePC.last.remoteDescription);
     const pc = FakePC.last;
     pc.dc._open();
     pc._conn('connected');
     clearInterval(sender._adaptTimer);
-    assert.deepEqual(QUALITY_STEPS.map(q => q.height + 'p' + q.fps), ['1080p60', '900p60', '720p60', '720p30']);
+    assert.deepEqual(QUALITY_STEPS.map(q => q.height + 'p' + q.fps), ['1080p60', '1080p30', '1080p20', '1080p15']);
+    assert.deepEqual([CAPTURE_W, CAPTURE_H, ADAPT_DOWN, ADAPT_UP], [1920, 1080, 2, 10]);
     const fps = [];
     sender.steady = { setFps: n => fps.push(n), stop() {} };
     let n = 0;
+    let encTotal = 0;
     const stat = (limit, encMs) => {
         n++;
+        encTotal += 100 * encMs / 1000; // 100 frames per reading, encMs each
         pc.stats = [
             { id: 'c', type: 'codec', mimeType: 'video/H264' },
             { id: 'o', type: 'outbound-rtp', kind: 'video', timestamp: 1000 + n * 3000, ssrc: 1, codecId: 'c', frameWidth: 1920, frameHeight: 1080,
-                framesPerSecond: 40, bytesSent: n * 1e6, framesEncoded: n * 100, totalEncodeTime: n * 100 * encMs / 1000,
+                framesPerSecond: 40, bytesSent: n * 1e6, framesEncoded: n * 100, totalEncodeTime: encTotal,
                 packetsSent: n * 100, totalPacketSendDelay: 0, qualityLimitationReason: limit },
         ];
     };
     stat('cpu', 10); await sender._adapt();
     assert.equal(constraints.length, 0, 'one busy reading is not enough');
     stat('cpu', 10); await sender._adapt();
-    assert.deepEqual(constraints[0], { width: { max: 1600 }, height: { max: 900 }, frameRate: { max: 60 } }, 'smaller picture first');
-    assert.equal(sender.fpsLevel, 60);
+    assert.deepEqual(constraints[0], { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } }, 'fewer frames, the same size');
+    assert.equal(sender.fpsLevel, 30);
     for (let i = 0; i < 2; i++) { stat('cpu', 10); await sender._adapt(); }
-    assert.equal(sender.heightLevel, 720);
-    assert.equal(sender.fpsLevel, 60, 'still 60 fps at 720p');
+    assert.equal(sender.fpsLevel, 20);
     for (let i = 0; i < 2; i++) { stat('cpu', 10); await sender._adapt(); }
-    assert.equal(sender.fpsLevel, 30, 'frame rate only last');
+    assert.equal(sender.fpsLevel, 15);
     for (let i = 0; i < 6; i++) { stat('cpu', 10); await sender._adapt(); }
-    assert.equal(sender.fpsLevel, 30, 'never below 30 fps');
-    assert.equal(sender.videoSender.getParameters().encodings[0].maxFramerate, 30);
-    // Encoding a hardware frame in 20 ms at 60 fps is normal (pipelined), not "busy".
-    for (let i = 0; i < 14; i++) { stat('none', 20); await sender._adapt(); }
-    assert.equal(sender.fpsLevel, 60, 'calm again: one step back up');
-    assert.equal(sender.heightLevel, 720);
-    assert.deepEqual(fps.slice(-1), [60]);
+    assert.equal(sender.fpsLevel, 15, 'never below 15 fps');
+    assert.equal(sender.videoSender.getParameters().encodings[0].maxFramerate, 15);
+    assert.deepEqual(constraints.map(c => c.frameRate.max), [30, 20, 15]);
+    assert.ok(constraints.every(c => c.width.max === 1920 && c.height.max === 1080), 'every step keeps 1920 x 1080: ' + JSON.stringify(constraints));
+    let info = await sender.connectionInfo();
+    assert.equal(info.rows.find(r => r.k === 'picture').value, '1920 x 1080 at up to 15 fps (this laptop is busy)');
+    assert.ok(info.verdict.hints.includes('The laptop\'s processor is the limit, so it sends fewer frames per second'));
+    // Calm: one step back up after ADAPT_UP (10) calm checks in a row, not sooner. Encoding a hardware frame in
+    // 20 ms is normal (pipelined), not "busy".
+    for (let i = 0; i < 9; i++) { stat('none', 20); await sender._adapt(); }
+    assert.equal(sender.fpsLevel, 15, 'not after 9 calm checks');
+    stat('none', 20); await sender._adapt();
+    assert.equal(sender.fpsLevel, 20, 'calm again: one step back up');
+    // A busy reading in between starts the calm count again.
+    for (let i = 0; i < 5; i++) { stat('none', 20); await sender._adapt(); }
+    stat('cpu', 10); await sender._adapt();
+    for (let i = 0; i < 9; i++) { stat('none', 20); await sender._adapt(); }
+    assert.equal(sender.fpsLevel, 20);
+    stat('none', 20); await sender._adapt();
+    assert.equal(sender.fpsLevel, 30);
+    assert.deepEqual(fps, [30, 20, 15, 20, 30], 'the steady track follows');
+    assert.ok(constraints.every(c => c.width.max === 1920 && c.height.max === 1080));
+    info = await sender.connectionInfo();
+    assert.equal(info.rows.find(r => r.k === 'picture').value, '1920 x 1080 at up to 30 fps (this laptop is busy)');
+    for (let i = 0; i < 10; i++) { stat('none', 20); await sender._adapt(); }
+    assert.equal(sender.fpsLevel, 60);
+    info = await sender.connectionInfo();
+    assert.equal(info.rows.find(r => r.k === 'picture').value, '1920 x 1080 at up to 60 fps');
+    sender.stop('user');
+    link.close();
+    tv.rx.close();
+});
+
+test('sender: direct video on a busy laptop gets fewer frames (no encoder restart); stopping it restores the full capture size', async () => {
+    const { tv, link, sender, stream } = await castRig();
+    const constraints = [];
+    const video = stream.tracks[0];
+    video.applyConstraints = async c => { constraints.push(c); };
+    let settings = { width: 1280, height: 720 };
+    video.getSettings = () => settings;
+    sender.start(stream);
+    await untilTrue(() => FakePC.last && FakePC.last.remoteDescription);
+    const pc = FakePC.last;
+    pc.dc._open();
+    pc._conn('connected');
+    clearInterval(sender._adaptTimer);
+    const replaced = [];
+    sender.videoSender.replaceTrack = async t => { replaced.push(t); };
+    // A DirectSender that had to use 1280 x 720 (no encoder for the full size: it limited the capture itself).
+    let busy = true;
+    const direct = {
+        constrained: true, small: true, rates: [], stopped: 0,
+        busy: () => busy, setFps(f) { this.rates.push(f); }, stop() { this.stopped++; },
+        stats: () => ({ codec: 'avc', width: 1280, height: 720, fullWidth: 1920, fullHeight: 1080, small: true, maxFps: 30, fps: 30,
+            bitrate: 3e6, encodeMs: 9, hardware: false, skipped: 0 }),
+    };
+    sender.direct = direct;
+    pc.stats = [];
+    const info = await sender.connectionInfo();
+    assert.equal(info.rows.find(r => r.k === 'picture').value, '1280 x 720 at up to 30 fps (this laptop has no video encoder for the full size)');
+    assert.ok(info.verdict.hints.includes('Sending 1280 x 720: this laptop has no video encoder for the full 1920 x 1080, so small text is less sharp'),
+        JSON.stringify(info.verdict.hints));
+    for (let i = 0; i < 2; i++) await sender._adapt();
+    assert.equal(sender.fpsLevel, 30);
+    assert.deepEqual(direct.rates, [30], 'the encoder skips frames; it is not reconfigured');
+    assert.deepEqual(constraints, [{ width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 30 } }], 'its own 1280 x 720 limit stays while it runs');
+    for (let i = 0; i < 2; i++) await sender._adapt();
+    assert.deepEqual(direct.rates, [30, 20]);
+    assert.deepEqual(constraints[1], { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 20 } });
+    // The TV turns direct video off (decoder error): the WebRTC picture is full size again, at 20 fps.
+    busy = false;
+    settings = { width: 1920, height: 1080 };
+    pc.dc.dispatchEvent(dcMessage(JSON.stringify({ type: 'native', off: true })));
+    assert.equal(sender.direct, null);
+    assert.equal(direct.stopped, 1);
+    assert.deepEqual(constraints[constraints.length - 1], { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 20 } }, 'the 720p limit is undone');
+    assert.equal(sender.heightLevel, 1080);
+    assert.deepEqual(replaced, [video], 'the WebRTC sender gets the capture again (no steady wrapper in this fake window)');
+    // A direct sender that did not limit the capture: nothing to undo.
+    const before = constraints.length;
+    sender.direct = { constrained: false, stop() {}, setFps() {} };
+    sender._stopDirect('channel closed');
+    assert.equal(constraints.length, before);
     sender.stop('user');
     link.close();
     tv.rx.close();

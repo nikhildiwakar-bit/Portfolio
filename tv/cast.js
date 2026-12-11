@@ -76,14 +76,28 @@ export function resetIceCache() {
 /** Max characters of signal payload per relay message; keeps each envelope well under 3,900 bytes. */
 export const SIGNAL_CHUNK = 2400;
 export const MAX_SIGNAL_PARTS = 8;
-/** Video budget: the laptop's native resolution (up to 4K) at up to 30 fps and 15 Mbps, so text is as sharp as on the laptop. */
+/**
+ * The largest picture captured and sent: 1920 x 1080, what the TV decodes (a bigger laptop screen is scaled down
+ * at capture, its shape kept). The picture always keeps this size while sharing, so text stays as sharp as it can.
+ */
+export const CAPTURE_W = 1920;
+export const CAPTURE_H = 1080;
+/** Video budget: up to 1920 x 1080 at up to 60 fps and 8 Mbps, so text is as sharp as on the laptop. */
 export const MAX_BITRATE = 8000000;
 export const MAX_FPS = 60;
-/** The rates the sender may fall back to on a slow computer, and how often it checks. */
-export const FPS_STEPS = [60, 30];
-/** What a busy laptop steps down through: resolution first (sharp enough at TV distance), 30 fps last. */
-export const QUALITY_STEPS = [{ height: 1080, fps: 60 }, { height: 900, fps: 60 }, { height: 720, fps: 60 }, { height: 720, fps: 30 }];
+/**
+ * What a busy laptop steps down through: the frame rate only (60, 30, 20, 15 fps), never the size, so small
+ * text stays readable on the TV; motion gets less smooth instead. (Office TV 3.7-4.8 made the picture smaller
+ * first, which blurred 15 px web and document text on the TV while the laptop still looked sharp.)
+ */
+export const QUALITY_STEPS = [{ height: 1080, fps: 60 }, { height: 1080, fps: 30 }, { height: 1080, fps: 20 }, { height: 1080, fps: 15 }];
+/** The rates the sender may fall back to on a slow computer. */
+export const FPS_STEPS = QUALITY_STEPS.map(q => q.fps);
+/** How often the sender checks whether the laptop is busy. */
 export const ADAPT_MS = 3000;
+/** Busy checks in a row before one step down (6 s), and calm checks in a row before one step back up (30 s). */
+export const ADAPT_DOWN = 2;
+export const ADAPT_UP = 10;
 /** Keep the resolution (sharp text) and let the encoder lower the frame rate when bandwidth or the processor runs short. */
 export const DEGRADATION = 'maintain-resolution';
 /** Chrome 144+: never cut the frame rate or size for load (frames are skipped instead), so the TV keeps a fresh picture. */
@@ -142,9 +156,10 @@ function networkError() {
 // ---------- capture ----------
 
 /**
- * getDisplayMedia options: the screen at its native resolution (ideal 2560 x 1440, at most 4K) and up to
- * 30 fps, so the TV is as sharp as the laptop; tab or system audio, the Office TV tab itself left out of the
- * picker, and Chrome's "Share this tab instead" button so the user can switch what is shown without stopping.
+ * getDisplayMedia options: the screen at up to 1920 x 1080 (CAPTURE_W x CAPTURE_H, what the TV decodes; a bigger
+ * screen is scaled down with its shape kept) and up to 60 fps, so the TV is as sharp as the laptop; tab or
+ * system audio, the Office TV tab itself left out of the picker, and Chrome's "Share this tab instead" button
+ * so the user can switch what is shown without stopping.
  * suppressLocalAudioPlayback (Chrome 109+): a shared tab goes silent on the laptop and plays on the TV only,
  * so the room never hears it twice from two places. (System audio of an entire screen cannot be muted
  * locally; browsers without the constraint ignore it.)
@@ -154,7 +169,10 @@ function networkError() {
  */
 export function displayMediaOptions() {
     return {
-        video: { displaySurface: 'browser', width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 }, frameRate: { ideal: MAX_FPS, max: MAX_FPS } },
+        video: {
+            displaySurface: 'browser', width: { ideal: CAPTURE_W, max: CAPTURE_W }, height: { ideal: CAPTURE_H, max: CAPTURE_H },
+            frameRate: { ideal: MAX_FPS, max: MAX_FPS },
+        },
         audio: { suppressLocalAudioPlayback: true },
         selfBrowserSurface: 'exclude',
         surfaceSwitching: 'include',
@@ -1390,6 +1408,7 @@ export class CastSender {
             onstart: (codec, width, height) => this._control({ type: 'video', v: 1, state: 'start', codec, width, height }),
             onfail: reason => this._stopDirect(reason),
         });
+        if (this.fpsLevel < MAX_FPS) d.setFps(this.fpsLevel); // a laptop already found busy keeps its lower rate
         this.direct = d;
         this.videoDc = vdc;
         // The channel timed out (a long network outage): back to the WebRTC picture, which an ICE restart revives.
@@ -1416,6 +1435,10 @@ export class CastSender {
         this.videoDc = null;
         const video = this.stream && this.stream.getVideoTracks ? this.stream.getVideoTracks()[0] : null;
         if (this.active && video && this.videoSender) {
+            // Direct video may have limited the capture to 1280 x 720 (a laptop that cannot encode the full size):
+            // the WebRTC picture gets the full size again, at the frame rate this laptop manages.
+            this.heightLevel = CAPTURE_H;
+            if (d.constrained) this._constrainCapture(video, this.fpsLevel || MAX_FPS).catch(() => {});
             // The steady frame rate again (it was stopped for direct video), so a still screen keeps reaching the TV.
             if (!this.steady) this.steady = steadyTrack(video, { fps: this.fpsLevel || STEADY_FPS, workerUrl: TICK_URL, window: this._w });
             this.videoSender.replaceTrack(this.steady ? this.steady.track : video).catch(() => {});
@@ -1424,11 +1447,11 @@ export class CastSender {
     }
 
     /**
-     * A slow computer (a Chromebook with YouTube and other tabs open) cannot encode 60 frames a second without
-     * making everything else lag. Every ADAPT_MS the encoder's own numbers are checked: if the processor is the
-     * limit, or one frame takes longer to encode than the frame budget allows, the rate steps down
-     * (60, 30, 20, 15 fps); after a long calm stretch it may step back up once. The picture's sharpness and size
-     * are never reduced, only how often it is sent.
+     * A slow computer (a Chromebook with YouTube and other tabs open, or a video call on the same laptop) cannot
+     * encode 60 frames a second without making everything else lag. Every ADAPT_MS the encoder's own numbers are
+     * checked: if the processor is the limit, or one frame takes longer to encode than the frame budget allows,
+     * the rate steps down after ADAPT_DOWN busy checks (60, 30, 20, 15 fps); after ADAPT_UP calm checks in a row
+     * it steps back up once. The picture's sharpness and size are never reduced, only how often it is sent.
      */
     _startAdapt() {
         if (this._adaptTimer || typeof setInterval !== 'function') return;
@@ -1438,11 +1461,11 @@ export class CastSender {
     async _adapt() {
         const pc = this.pc;
         if (!pc || this.state !== 'sharing' || typeof pc.getStats !== 'function') return;
-        const i = Math.max(0, QUALITY_STEPS.findIndex(q => q.fps === this.fpsLevel && q.height === (this.heightLevel || 1080)));
+        const i = Math.max(0, QUALITY_STEPS.findIndex(q => q.fps === this.fpsLevel));
         let slow;
         if (this.direct) {
             // Direct video: busy when the encoder itself falls behind. Frames skipped for the Wi-Fi do not count:
-            // a smaller picture does not help a slow network, and every size change restarts the TV's decoder.
+            // a lower frame rate does not help a slow network.
             slow = this.direct.busy();
         } else {
             const tx = parseSenderStats(await pc.getStats(), this._adaptPrev);
@@ -1454,29 +1477,40 @@ export class CastSender {
         }
         if (slow) { this._adaptBad++; this._adaptGood = 0; } else { this._adaptBad = 0; this._adaptGood++; }
         let j = i;
-        if (this._adaptBad >= 2 && i < QUALITY_STEPS.length - 1) j = i + 1;
-        else if (this._adaptGood >= 12 && i > 0) j = i - 1;
+        if (this._adaptBad >= ADAPT_DOWN && i < QUALITY_STEPS.length - 1) j = i + 1;
+        else if (this._adaptGood >= ADAPT_UP && i > 0) j = i - 1;
         if (j === i) return;
         this._adaptBad = 0;
         this._adaptGood = 0;
         await this._applyQuality(QUALITY_STEPS[j], slow);
     }
 
-    /** Smaller picture first (scaled at capture, cheap), frame rate last and never below 30. */
-    async _applyQuality(q, slow) {
+    /**
+     * The capture track's limits: the full 1920 x 1080 (or the 1280 x 720 of a direct video encoder that cannot do
+     * more, while it runs) at up to `fps` frames per second.
+     */
+    async _constrainCapture(track, fps) {
+        if (!track || typeof track.applyConstraints !== 'function') return;
         const d = this.direct;
-        if (d && (d.small || d.hardware === false)) q = { height: Math.min(q.height, 720), fps: Math.min(q.fps, 30) }; // its own limit
+        const small = !!(d && d.constrained);
+        const w = small ? 1280 : CAPTURE_W;
+        const h = small ? 720 : CAPTURE_H;
+        await track.applyConstraints({ width: { max: w }, height: { max: h }, frameRate: { max: small ? Math.min(30, fps) : fps } });
+    }
+
+    /** A new frame rate for a busy (or calm again) laptop: the picture keeps its full size, only fewer frames are sent. */
+    async _applyQuality(q, slow) {
         this.fpsLevel = q.fps;
         this.heightLevel = q.height;
         const track = this.stream && this.stream.getVideoTracks ? this.stream.getVideoTracks()[0] : null;
-        if (track && typeof track.applyConstraints === 'function') {
-            try {
-                await track.applyConstraints({ width: { max: Math.round(q.height * 16 / 9) }, height: { max: q.height }, frameRate: { max: q.fps } });
-            } catch (e) { /* the browser keeps the size */ }
-        }
+        try {
+            await this._constrainCapture(track, q.fps);
+        } catch (e) { /* the browser keeps its frame rate */ }
+        // Direct video: frames are skipped before encoding, the encoder is not reconfigured (no TV decoder restart).
+        if (this.direct) this.direct.setFps(q.fps);
         if (this.steady && typeof this.steady.setFps === 'function') this.steady.setFps(q.fps);
         await tuneSender(this.videoSender, q.fps);
-        if (this._log) this._log('quality', q.height + 'p' + q.fps + (slow ? ' (this computer is busy)' : ' (calm again)'));
+        if (this._log) this._log('quality', q.fps + 'fps, full size' + (slow ? ' (this laptop is busy)' : ' (calm again)'));
     }
 
     /** Sends the picture at the TV's screen size (fitScale), again whenever the shared window or the TV changes. */
@@ -1751,13 +1785,23 @@ export class CastSender {
             tx.steady = !!this.steady || !!this.direct; // false: this browser sends a still screen at its own (low) frame rate
             this._txPrev = tx;
             await this._encoderHw(tx);
+            // The captured picture (full size unless direct video had to limit it) and the frame rate asked of it.
+            const video = this.stream && this.stream.getVideoTracks ? this.stream.getVideoTracks()[0] : null;
+            let set = null;
+            try { set = video && typeof video.getSettings === 'function' ? video.getSettings() : null; } catch (e) { set = null; }
+            if (set && set.width > 0 && set.height > 0) { tx.srcWidth = set.width; tx.srcHeight = set.height; }
+            tx.maxFps = this.fpsLevel;
+            tx.busy = this.fpsLevel < MAX_FPS;
             if (this.direct) {
                 const d = this.direct.stats();
                 Object.assign(tx, {
                     codec: 'video/' + ({ avc: 'H264', vp9: 'VP9', vp8: 'VP8' }[d.codec] || d.codec), width: d.width, height: d.height,
                     fps: d.fps, bitrate: d.bitrate, encodeMs: d.encodeMs, encoder: 'WebCodecs, direct to the TV\'s video chip',
                     hardware: d.hardware, hardwareFrom: 'stats', limit: d.skipped ? 'other' : 'none', direct: true,
+                    small: !!d.small, maxFps: d.maxFps || this.fpsLevel,
                 });
+                // 1280 x 720 only: compare with what the screen gives at full size, not with the limited capture.
+                if (d.small && d.fullWidth > 0) { tx.srcWidth = d.fullWidth; tx.srcHeight = d.fullHeight; }
             }
             const rx = this.rxStats && Date.now() - this.rxStatsAt < RX_STALE_MS ? this.rxStats : null;
             const verdict = connectionVerdict(tx, rx);
