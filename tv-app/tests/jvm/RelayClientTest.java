@@ -73,6 +73,13 @@ public final class RelayClientTest {
         public void onState(RelayClient.State state, String detail) {
             states.add(state + " " + detail);
         }
+
+        final List<String> conflicts = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public void onConflict(String why) {
+            conflicts.add(why);
+        }
     }
 
     public static void main(String[] args) {
@@ -184,16 +191,18 @@ public final class RelayClientTest {
         T.ok(boom != null && !boom.optBoolean("ok") && boom.optString("msg").contains("handler bug"),
                 "a throwing handler gives ok=false ack, client keeps running");
 
-        T.section("slow command does not block the reader");
+        T.section("slow command does not block the reader; a ping is answered meanwhile (4.9: its own thread)");
         h.slow = new CountDownLatch(1);
         int acc0 = c.accepted.get();
         String slowId = ctl.send("slow", tag("slow"));
         T.waitFor(3000, () -> h.count("slow") == 1);
-        String fastId = ctl.send("ping", tag("fast"));
-        T.ok(T.waitFor(3000, () -> c.accepted.get() == acc0 + 2), "reader accepted the next command while one is running");
-        T.eq(0, h.count("fast"), "second command waits its turn on the command thread");
+        String pingId = ctl.send("ping", tag("fast"));
+        String otherId = ctl.send("other", tag("next"));
+        T.ok(T.waitFor(3000, () -> c.accepted.get() == acc0 + 3), "reader accepted the next commands while one is running");
+        T.ok(ctl.awaitAck(pingId, 3000) != null, "a ping is answered while a slow command runs (another TV's check gets through)");
+        T.eq(0, h.count("next"), "another command waits its turn on the command thread");
         h.slow.countDown();
-        T.ok(ctl.awaitAck(slowId, 5000) != null && ctl.awaitAck(fastId, 5000) != null, "both acked after the slow one finished");
+        T.ok(ctl.awaitAck(slowId, 5000) != null && ctl.awaitAck(otherId, 5000) != null, "both acked after the slow one finished");
 
         T.section("oversized ack -> one envelope < 3900 bytes");
         int sizes0 = ctl.ackSizes().size();

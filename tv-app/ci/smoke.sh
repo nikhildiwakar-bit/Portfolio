@@ -8,8 +8,9 @@
 # Env: OTV_OUT (default ci-out), ADB, OTV_WAIT (seconds to wait for the OTV_TEST line, default 60),
 #      OTV_RELAY (default https://ntfy.sh), NODE (default node).
 # Checks: install, launch, home screen (code, link, no overlapping text), no crash/ANR, removed features answer
-# "not available", screen sharing from the background (open, one screen per session, Back, stop), the relay
-# reaches CONNECTED, a real encrypted ping + cast start/stop through ntfy.sh (relay-cast.mjs), restarts.
+# "not available", screen sharing from the background (open, one screen per session, a live share refused to another
+# laptop but replaced by the same browser (4.9), Back, stop), the relay reaches CONNECTED, a real encrypted ping +
+# cast start/stop through ntfy.sh (relay-cast.mjs), restarts (the TV code and tvId are kept, 4.9).
 # Writes $OTV_OUT/results.txt (PASS/FAIL/WARN lines), screenshots, UI dumps, logcat.txt and otv-test.env.
 # Exit 0 only if no check failed. Network problems and relay limits (HTTP 429) are warnings, not failures.
 set -u
@@ -184,6 +185,8 @@ case $ver in '' | '!json') fail "status has no appVersion: $(head -c 300 "$HTTP_
 fl=$(jget "$HTTP_BODY" flavor)
 if [ "$fl" = "$FLAVOR" ]; then pass "status flavor is $fl"; else fail "status flavor is '$fl', expected $FLAVOR"; fi
 case ",$(jget "$HTTP_BODY" features)," in *,cast,*) pass "status lists the cast feature" ;; *) fail "status.features has no 'cast'" ;; esac
+TV_ID=$(jget "$HTTP_BODY" tvId)
+if printf '%s' "$TV_ID" | grep -qE '^[a-z0-9]{16}$'; then pass "status has the TV's permanent tvId ($TV_ID)"; else fail "status.tvId is '$TV_ID'"; fi
 WEBVIEW_OK=$(jget "$HTTP_BODY" webviewOk)
 info "web engine: $(jget "$HTTP_BODY" webview) (webviewOk=$WEBVIEW_OK)"
 code=$(http GET /api/status "" 0000)
@@ -277,7 +280,9 @@ EXPECT_OPEN=1
 [ "$SDK" -ge 29 ] && [ "$GRANT" = none ] && EXPECT_OPEN=0
 go_home || warn "could not get back to the launcher (resumed: ${RESUMED:-nothing})"
 S1=$(new_session)
-api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$S1\"}}" cast-start-1
+# owner: the per-browser id newer websites send; the same browser may replace its own share (Office TV 4.9).
+OWNER=smoketest-browser-1
+api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$S1\",\"owner\":\"$OWNER\"}}" cast-start-1
 if [ "$EXPECT_OPEN" = 0 ]; then
     case $CMD_OK:$CMD_MSG in
         false:*"one-time setup"* | false:*WebView*) pass "cast start without the setup -> \"$CMD_MSG\"" ;;
@@ -312,9 +317,24 @@ else
     screenshot 02-cast-waiting
     [ "$(cast_count)" -le 1 ] || fail "more than one cast screen after one session"
 
-    # A second session replaces the first one in the same screen.
+    # Office TV 4.9: a live share is never replaced. S1 waits for its laptop (live for 20 s after that starts): another
+    # laptop is refused and nothing opens; the same browser (owner) may replace its own share in the same screen.
     S2=$(new_session)
-    api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$S2\"}}" cast-start-2
+    live=$(status_field castLive)
+    api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$S2\"}}" cast-start-other
+    case $CMD_OK:$CMD_MSG in
+        false:*"already showing another laptop"*)
+            pass "another laptop is refused while a share is live -> \"$CMD_MSG\""
+            sleep 1
+            if logged "cast=open session=$S2"; then fail "the refused session was opened anyway"; fi
+            if [ "$(status_field castSession)" = "$S1" ] && resumed_is_cast; then pass "the live share stays on screen"; else fail "the live share was not kept (castSession $(status_field castSession))"; fi
+            S2=$(new_session)
+            api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$S2\",\"owner\":\"$OWNER\"}}" cast-start-2 ;;
+        true:*)
+            # S1 was no longer live (its 20 s without a laptop had passed on a slow emulator): replacing it is right.
+            if [ "$live" = true ]; then warn "second laptop accepted although S1 was live a moment before (state $(status_field castState))"; else info "S1 was no longer live (no laptop for 20 s), so another laptop replaced it"; fi ;;
+        *) fail "second laptop -> ok=$CMD_OK \"$CMD_MSG\" (expected the busy refusal, or ok once S1 is no longer live)" ;;
+    esac
     if [ "$CMD_OK" = true ] && wait_until 10 logged "cast=open session=$S2"; then
         n=$(cast_count)
         if [ "$n" -le 1 ]; then pass "new session reuses the one cast screen ($n open)"; else fail "$n cast screens open after a second session"; fi
@@ -396,6 +416,8 @@ else
     fi
 fi
 
+refresh_code
+CODE_BEFORE=$CODE
 old=$(otv_last | cut -d' ' -f1)
 S am force-stop "$PKG" >/dev/null
 if wait_until 15 server_down; then pass "force-stop stopped the app"; else info "test API still answered after force-stop"; fi
@@ -405,6 +427,16 @@ wait_app_on_screen 30 || fail "home screen not shown after force-stop (resumed: 
 need_api "$old" "after force-stop + start"
 refresh_code
 if printf '%s' "$CODE" | grep -qE '^[0-9]{4}$'; then pass "TV shows a 4-digit code after restart ($CODE)"; else fail "no 4-digit code after restart ('$CODE')"; fi
+# Office TV 4.9: the code survives restarts; it changes only 2 minutes after a meeting, on "New TV code", or when
+# another TV has it (both possible here: the relay tests just ended a share, and CI emulators share the brokers).
+if [ "$CODE" = "$CODE_BEFORE" ]; then
+    pass "TV code kept after restart ($CODE)"
+elif grep -qE "OTV_TEST code=$CODE reason=(after-meeting|taken)" "$LOGCAT_FILE"; then
+    info "TV code changed after restart ($CODE_BEFORE -> $CODE): $(grep -oE "OTV_TEST code=$CODE reason=[a-z-]+" "$LOGCAT_FILE" | tail -n 1)"
+else
+    fail "TV code changed after restart ($CODE_BEFORE -> $CODE) without a meeting end or another TV"
+fi
+if [ "$(status_field tvId)" = "$TV_ID" ]; then pass "tvId kept after restart"; else fail "tvId changed after restart"; fi
 case $GRANT in
     a11y | both) wait_until 20 a11y_on && pass "accessibility connected again after restart" || warn "accessibility not connected after restart" ;;
 esac

@@ -41,7 +41,7 @@ async function sha256(text) {
 // ---------- §1 pairing code ----------
 
 /**
- * TV code of user input, or null. Office TV 3.6+ TVs show a 4-digit code (a new one every time the app opens);
+ * TV code of user input, or null. Office TV 3.6+ TVs show a 4-digit code (4.9+: a new one after each meeting);
  * older TVs a 10-symbol code. Spaces and dashes are ignored, O counts as 0 and I/L as 1.
  */
 export function normalizeCode(input) {

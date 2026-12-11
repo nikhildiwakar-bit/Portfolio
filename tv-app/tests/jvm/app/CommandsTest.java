@@ -75,6 +75,8 @@ public final class CommandsTest {
                 "awaitOpened times out when the screen never opens");
         eq("", CastActivity.currentSession(), "no session on screen");
 
+        busy(cmd);
+
         System.out.println("-- receiver URL (must match tv/cast.js receiverUrl)");
         String base = "https://fs-office-tv.up.railway.app/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
         eq(base, CastActivity.receiverUrl("abcdefabcdef12", "7K3M9QX2TD", "https://ntfy.sh"), "default relay omitted");
@@ -106,5 +108,76 @@ public final class CommandsTest {
 
         System.out.println("CommandsTest: " + pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
+    }
+
+    /** Office TV 4.9: a live meeting is never replaced (CastActivity.startDecision, Commands.cast). */
+    private static void busy(Commands cmd) throws Exception {
+        System.out.println("-- busy: the rules of startDecision");
+        String a = "meetingsessiona1", b = "othersessionbb22";
+        CastActivity.StartDecision.Kind ALLOW = CastActivity.StartDecision.Kind.ALLOW;
+        CastActivity.StartDecision.Kind BUSY = CastActivity.StartDecision.Kind.BUSY;
+        eq(ALLOW, CastActivity.startDecision(b, "", "", "", "", 0, false).kind, "nothing on screen -> ALLOW");
+        eq(ALLOW, CastActivity.startDecision(a, "", a, "", "playing", 600000, false).kind, "the same session again -> ALLOW (kept)");
+        for (String st : new String[] {"playing", "approval"}) {
+            CastActivity.StartDecision d = CastActivity.startDecision(b, "", a, "", st, 3600000, false);
+            ok(d.kind == BUSY && CastActivity.BUSY_LAPTOP.equals(d.message), st + " for an hour -> BUSY with the laptop text");
+        }
+        eq(BUSY, CastActivity.startDecision(b, "", a, "", "", 19000, false).kind, "opening for 19 s -> BUSY");
+        eq(ALLOW, CastActivity.startDecision(b, "", a, "", "", 20000, false).kind, "opening for 20 s (no laptop came) -> ALLOW");
+        eq(BUSY, CastActivity.startDecision(b, "", a, "", "waiting", 19999, false).kind, "waiting < 20 s -> BUSY");
+        eq(ALLOW, CastActivity.startDecision(b, "", a, "", "waiting", 20000, false).kind, "waiting 20 s -> ALLOW");
+        eq(BUSY, CastActivity.startDecision(b, "", a, "", "connecting", 59000, false).kind, "connecting < 60 s -> BUSY");
+        eq(ALLOW, CastActivity.startDecision(b, "", a, "", "connecting", 60000, false).kind, "connecting 60 s -> ALLOW");
+        eq(BUSY, CastActivity.startDecision(b, "", a, "", "reconnecting", 44000, false).kind, "reconnecting < 45 s -> BUSY");
+        eq(ALLOW, CastActivity.startDecision(b, "", a, "", "reconnecting", 45000, false).kind, "reconnecting 45 s -> ALLOW");
+        eq(ALLOW, CastActivity.startDecision(b, "", a, "", "ended", 0, false).kind, "ended -> ALLOW");
+        CastActivity.StartDecision own = CastActivity.startDecision(b, "browser-1234", a, "browser-1234", "playing", 1000, false);
+        ok(own.kind == ALLOW && own.detail.contains("same browser"), "the same owner may replace its own live share: " + own);
+        eq(BUSY, CastActivity.startDecision(b, "browser-5678", a, "browser-1234", "playing", 1000, false).kind, "another owner -> BUSY");
+        eq(BUSY, CastActivity.startDecision(b, "", a, "", "playing", 1000, false).kind, "no owner (older website) -> BUSY");
+        CastActivity.StartDecision ph = CastActivity.startDecision(b, "", "", "", "", 0, true);
+        ok(ph.kind == BUSY && CastActivity.BUSY_PHONE.startsWith("A phone is showing its screen on this TV."), "a phone mirroring -> BUSY with the phone text");
+        eq("This TV is already showing another laptop. Ask that person to click Stop sharing (or press Back on the TV remote), "
+                + "then share again.", CastActivity.BUSY_LAPTOP, "exact laptop text");
+        eq("", CastActivity.cleanOwner("short"), "owner: too short ignored");
+        eq("", CastActivity.cleanOwner("bad owner!"), "owner: bad characters ignored");
+        eq("Ab3_-x9zQ", CastActivity.cleanOwner("Ab3_-x9zQ"), "owner: kept");
+
+        System.out.println("-- busy: cast start while another session opens");
+        eq(false, CastActivity.liveBlocking(), "idle: nothing live");
+        CastActivity.expect(a, "browser-1234");
+        ok(CastActivity.liveBlocking(), "a session opening counts as live");
+        long t0 = System.currentTimeMillis();
+        JSONObject r = cmd.onCommand("cast", new JSONObject().put("action", "start").put("session", b));
+        long waited = System.currentTimeMillis() - t0;
+        ok(!r.optBoolean("ok", true) && CastActivity.BUSY_LAPTOP.equals(r.optString("msg")),
+                "another laptop -> ok=false \"" + r.optString("msg") + "\"");
+        ok(waited >= CastActivity.END_WAIT_MS - 50 && waited < CastActivity.END_WAIT_MS + 1500,
+                "it waited " + waited + " ms for the session on screen to end first");
+        eq("", CastActivity.currentSession(), "nothing was opened or replaced");
+        ok(CastActivity.liveBlocking(), "the opening session is untouched");
+        JSONObject same = cmd.onCommand("cast", new JSONObject().put("action", "start").put("session", b).put("owner", "browser-1234"));
+        ok(!CastActivity.BUSY_LAPTOP.equals(same.optString("msg")), "the same browser (owner) is not refused: \"" + same.optString("msg") + "\"");
+
+        System.out.println("-- busy: \"Share again with sound\" (the old share ends within the wait)");
+        CastActivity.expect(a, "");
+        Thread ender = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) {
+            }
+            CastActivity.cancelExpected(a); // the old share ended
+        });
+        ender.start();
+        long t1 = System.currentTimeMillis();
+        CastActivity.StartDecision d = CastActivity.awaitStartDecision(b, "", CastActivity.END_WAIT_MS);
+        long w1 = System.currentTimeMillis() - t1;
+        ender.join();
+        ok(d.allowed() && w1 >= 250 && w1 < 1200, "ALLOW as soon as the old share ended (" + w1 + " ms)");
+        eq(false, CastActivity.liveBlocking(), "idle again");
+        CastActivity.expect(a, "");
+        CastActivity.StartDecision late = CastActivity.awaitStartDecision(b, "", 200);
+        ok(!late.allowed() && late.detail.contains("opening"), "still live after the wait -> BUSY: " + late);
+        CastActivity.cancelExpected(a);
     }
 }

@@ -34,7 +34,7 @@ test('home: one clean card; bad codes are explained without opening the picker o
     }));
     assert.deepEqual(field, { inputmode: 'numeric', autocomplete: 'off', placeholder: '4-digit code', focused: true, value: '' });
     assert.equal(await text(page, '#shareBtn'), 'Share screen');
-    assert.equal(await text(page, '#codeNote'), 'The code is on the TV. It changes every time Office TV opens.');
+    assert.equal(await text(page, '#codeNote'), 'The code is on the TV. It changes after each meeting.');
     // No saved-TV list any more: nothing to pick, forget or add, and the old list is deleted.
     assert.equal(await page.$$eval('.tv, #tvName, #forgetBtn, #addBtn, #setupCard, #soundToggle', l => l.length), 0);
     assert.deepEqual(await storedKeys(page), [], 'the saved-TV list of older versions is removed');

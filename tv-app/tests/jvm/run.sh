@@ -2,7 +2,8 @@
 # JVM tests for the pure-Java relay package (com.nikhil.officetv.relay). Needs only a JDK (8+ API; 11+ to run)
 # and org.json. Exit 0 only if everything passed.
 #
-#   run.sh                       compile + run VectorsTest, RelayClientTest and (with ANDROID_ALL_JAR) CommandsTest
+#   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest and
+#                                (with ANDROID_ALL_JAR) CommandsTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
 #   run.sh e2e <relay> <code> [--trust cert.pem]   run the stand-in TV (E2EHarness)
 #   run.sh live [relay]          RelayLiveTest against https://ntfy.sh (exit 2 = no network / 429)
@@ -37,6 +38,12 @@ if grep -n '^import android\.' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java; then ec
 if grep -nE 'java\.util\.Base64|String\.join|getOrDefault|putIfAbsent|computeIfAbsent|\.forEach\(|\.stream\(|java\.util\.function|Optional<|java\.time|requireNonNullElse|\.removeIf\(|List\.of\(|Map\.of\(|Set\.of\(|\.readAllBytes\(|\.isBlank\(|\.repeat\(|Math\.(floorMod|floorDiv|addExact|multiplyExact|toIntExact)|Long\.hashCode|Integer\.toUnsignedString|\.chars\(\)' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java; then
   echo "API newer than Android 21 used in the relay or mirror package"; exit 1
 fi
+# Office TV 4.9: the TV code is not renewed when the app starts or opens, on Home or screen-on; only the "New TV code"
+# button (MainActivity) and RelayManager itself (another TV has it, 2 minutes after a meeting) make a new one.
+if grep -rn 'RelayManager\.opened\|static .* opened(' "$APP/app/src/main/java" \
+    || grep -rln 'RelayManager\.newCode(' "$APP/app/src/main/java" | grep -v '/MainActivity\.java$'; then
+  echo "the TV code must not be renewed on open, start or screen-on (Office TV 4.9)"; exit 1
+fi
 mkdir -p "$OUT/classes"
 filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d "$OUT/classes" -cp "$ORGJSON_JAR" \
   "$RELAY_SRC"/*.java || { echo "relay package did not compile"; exit 1; }
@@ -65,6 +72,7 @@ suite() {
 }
 suite "VectorsTest (org.json $(basename "$ORGJSON_JAR"))" -cp "$CP" $PKG.VectorsTest "$VECTORS"
 suite "RelayClientTest" -cp "$CP" $PKG.RelayClientTest
+suite "ProbeTest (two TVs on one code: the code check and passive detection)" -cp "$CP" $PKG.ProbeTest
 suite "MqttTest (WebSocket + MQTT client against a fake broker)" -cp "$CP" $PKG.MqttTest
 suite "MirrorProtocolTest (phone mirroring handshake and framing)" -cp "$OUT/classes" com.nikhil.officetv.mirror.MirrorProtocolTest
 if [ -f "$ANDROID_ALL_JAR" ]; then
@@ -96,6 +104,7 @@ J
   find "$APPSRC/main/java" "$APPSRC/release/java" "$HERE/app" "$OUT/app/stub" -name '*.java' > "$OUT/app/sources.txt"
   if filtered javac --release 8 -encoding UTF-8 -nowarn -d "$OUT/app/classes" -cp "$ANDROID_ALL_JAR:$ZXING_JAR" @"$OUT/app/sources.txt"; then
     suite "CommandsTest (TV app command contract)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CommandsTest
+    suite "CodeLifetimeTest (when the TV code is renewed)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CodeLifetimeTest
   else
     echo "!! FAILED: app sources did not compile for CommandsTest"; FAILED=1
   fi

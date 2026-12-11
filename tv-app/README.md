@@ -8,7 +8,7 @@ Laptop, Chromebook or MacBook                     Office TV (Android)
   enter the TV code, pick what to share  ─────────▶  your screen, full size, with sound
 ```
 
-1. Install the **Office TV** app on the TV once (below). The TV shows a code such as `7K3M9-QX2TD`.
+1. Install the **Office TV** app on the TV once (below). The TV shows a 4-digit code such as `4821` (a new one after each meeting).
 2. On the laptop, open **fs-office-tv.up.railway.app** and enter the code.
 3. The browser asks what to share (a tab, a window or the whole screen). Pick one and it appears on the TV.
    Next time, the website remembers the TV: one click on **Share my screen**.
@@ -63,19 +63,23 @@ The row disappears once it is done. Without it, sharing still works while the Of
 
 ## The TV's home screen
 
-- The **TV code** and where to enter it, in large type for people across the room.
+- The **TV code** and where to enter it, in large type for people across the room. It stays the same when the TV
+  or Office TV restarts, and changes by itself **2 minutes after each meeting** (so a laptop that shared here
+  cannot share to this TV again later from another room), or when another TV turns out to have the same code.
 - **Status:** "Online · Ready for screen sharing", or what to do: "No internet" (check Wi-Fi or the cable),
   "Can't reach the connection service" (the network blocks ntfy.sh; ask IT to allow it), "Can't connect
   securely" (fix the TV's date and time), "Busy right now" (the free service's limit; it retries by itself).
 - **Keep screen on** (default on): the TV does not go to sleep.
 - **Share an Android phone:** a QR code with the TV's local address and a secret, and the TV address as text.
   It updates by itself when the TV's IP address changes.
-- **Rename TV:** the name laptops and phones see, for example "Conference Room".
+- **Rename TV:** the name laptops and phones see, for example "Conference Room". Until a TV is renamed, the line
+  under "Office TV" says "Name this TV (room name) with Rename TV" in yellow: every unnamed TV is "Office TV" on the
+  laptop, so the room name is how people see that they share to the right room.
 - **New TV code** (asks first): laptops that saved the old code need the new one, and phones must scan the
   new QR code (a connected phone is disconnected). Use it if the code was
   shared with someone who should no longer use this TV.
-- A small line at the bottom with the Android, model, app and WebView versions and the last crash, if any
-  (for support).
+- A small line at the bottom with the Android, model, app and WebView versions and the last crash, if any, why
+  the last share ended, and when a laptop was last refused because the TV was busy (for support).
 
 Office TV starts by itself when the TV powers on or the app is updated, and keeps running in the background.
 
@@ -90,6 +94,9 @@ Office TV starts by itself when the TV powers on or the app is updated, and keep
 | The phone says "not found on this Wi-Fi" | Put the phone on the same Wi-Fi as the TV (not a guest network that isolates devices), and check the TV is on with Office TV installed. |
 | The phone says the QR code is out of date | The TV code was changed. Scan the QR code on the TV again. |
 | The phone says the TV is busy | Another phone is mirroring. Stop it there (or press Back on the remote), then try again. |
+| The laptop says "This TV is already showing another laptop" | Someone is sharing to this TV. They click Stop sharing on their laptop, or press Back on the TV remote; then share again. If it is your own share that stopped a moment ago (a page reload, Wi-Fi lost), wait up to 45 s or press Back on the remote. |
+| The phone says "This TV is showing a laptop right now" | A laptop is sharing to this TV. Stop it there (or press Back on the remote), then try again. |
+| The laptop says "The TV could not show your screen" right away, and the TV shows a new code | Another TV had the same code, so nothing was shown on either TV. Type the code the TV shows now and share again. |
 | The TV shows "Show this phone's screen on a TV" instead of its code | Android describes this display like a phone. Tap **This device is the TV: show the TV code** at the bottom; the TV remembers it. |
 | No sound from the laptop | Press OK on the TV remote once. Share a browser tab with "Share tab audio", or the whole screen with system audio (Windows / ChromeOS). |
 | No sound from the phone | The phone needs Android 10 or newer, the TV needs Office TV 3.5 or newer, and Office TV on the phone needs the **record audio** permission (allow it when Android asks, or in the phone's Settings → Apps → Office TV → Permissions → **Microphone**; only the sound of apps playing on the phone is sent, never the microphone). Some apps block capture, for example apps that forbid recording. |
@@ -150,6 +157,32 @@ apps that forbid recording) and stay silent on the TV. On Android 5–9 phones m
 sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the same connection as the picture
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
+
+## Office TV 4.9 changes (a live meeting is never replaced; one code per TV)
+
+Two meetings at once in two rooms of a school: room B's laptop appeared on room A's TV. Two causes are fixed in the
+app alone (the website stays as it is):
+
+- **A live meeting is never replaced.** While a laptop is shown (or connecting, or reconnecting for up to 45 s, or
+  waiting up to 20 s for the laptop that started it), another laptop's share is refused with "This TV is already
+  showing another laptop. Ask that person to click Stop sharing (or press Back on the TV remote), then share again."
+  Nothing opens on the TV. "Share again with sound" still works (the TV waits 1.5 s for the old share to end), and a
+  newer website can replace its own share (a per-browser id). A phone cannot take over a laptop meeting, and a laptop
+  cannot take over a phone ("A phone is showing its screen on this TV."). Refusals are logged and shown at the bottom
+  of the home screen.
+- **One code per TV, and two TVs on one code are found.** The 4-digit code no longer changes every time Office TV
+  opens, the screen turns on or Home is pressed; it survives restarts and changes 2 minutes after each meeting, on
+  **New TV code**, or when another TV has it. TVs check their code on start, after a relay outage, when the screen
+  turns on and every 5 minutes (small MQTT messages), and notice another TV's answers to the same command. If two TVs
+  open the same share, both TV pages see each other before anything is shown (the picture waits 1 s after
+  connecting) and stop: nothing appears on either TV, and both get a new code (a TV in a meeting gets it right after).
+- The guest question ("A guest laptop wants to share its screen") has **Don't allow** selected first, so a stray OK
+  on the remote does not let a laptop in.
+- The home screen asks to name the TV after its room while it is still called "Office TV".
+- The status object has a permanent `tvId` (and `busy`) for newer websites.
+
+What older apps (4.8 and before) on other TVs still do: they change codes on every open and can still have a
+meeting replaced. Update every TV.
 
 ## Office TV 4.8 changes (alerts on the sending device)
 
@@ -238,7 +271,9 @@ with the picture. A TV with an older Office TV shows the picture without sound.
   - `bash tests/jvm/run.sh`: relay client against a fake ntfy (https and http), test vectors, and the app's
     command contract (`tests/jvm/app/CommandsTest.java`), and the phone mirroring handshake, framing, CONFIG,
     AUDIO_CONFIG and AUDIO, Annex-B, QR link and a TCP loopback session
-    (`tests/jvm/mirror/MirrorProtocolTest.java`). Needs the org.json,
+    (`tests/jvm/mirror/MirrorProtocolTest.java`), two TVs on one code (`tests/jvm/ProbeTest.java`: the code check
+    and passive detection), the busy decision (`CommandsTest`) and when the code is renewed
+    (`tests/jvm/app/CodeLifetimeTest.java`). Needs the org.json,
     android-all and ZXing core jars (see the script header).
   - `node --test tests/node/` and `node --test tests/web/` test the website.
 - Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, both flavors):

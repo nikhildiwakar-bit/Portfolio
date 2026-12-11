@@ -41,8 +41,8 @@ import java.util.Locale;
 /**
  * The TV's home screen: the TV code and where to enter it, whether the TV is online, the one-time setup
  * (only when something is missing) and three settings. Everything is built in code, scaled to the screen
- * (see UiKit) and usable with the remote's D-pad or by touch. The 4-digit code is new every time Office TV is
- * opened from the launcher (not when a shared screen closes and the home screen comes back).
+ * (see UiKit) and usable with the remote's D-pad or by touch. Office TV 4.9+: the 4-digit code stays when Office TV
+ * opens; it changes after each meeting (RelayManager, CodeLifetime).
  */
 public class MainActivity extends Activity {
     static final String SITE = "fs-office-tv.up.railway.app";
@@ -113,8 +113,6 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
-        // Opened from the launcher: a new code (a restored screen or the way back from a shared screen keeps it).
-        if (state == null && openedFromLauncher(getIntent())) RelayManager.opened(this, "opened");
         ControlService.start(this);
         RelayManager.start(this);
         HomeScreen.offer(this);
@@ -188,11 +186,6 @@ public class MainActivity extends Activity {
 
         refresh();
         scroll.post(this::focusDefault);
-    }
-
-    /** The launcher's intent (also from recents or the TV's app row), not a plain "back to the home screen" one. */
-    private static boolean openedFromLauncher(Intent i) {
-        return i != null && Intent.ACTION_MAIN.equals(i.getAction());
     }
 
     // ---------- building the screen ----------
@@ -515,13 +508,15 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        // Opened again from the launcher (not "back to home" from a shared screen): a new code each time.
-        if (openedFromLauncher(intent)) RelayManager.opened(this, "opened");
         refresh();
     }
 
     private void refresh() {
-        put(tvName, "TV name: " + Prefs.tvName(this) + "  (shown on the laptop)");
+        // Every unnamed TV says "Office TV" on the laptop: a small hint until it has its room's name (Rename TV).
+        boolean named = Prefs.hasCustomName(this);
+        put(tvName, named ? "TV name: " + Prefs.tvName(this) + "  (shown on the laptop)"
+                : "Name this TV (room name) with Rename TV: laptops show it");
+        tvName.setTextColor(named ? UiKit.MUTED : UiKit.WARN);
         put(code, Pairing.display(Prefs.pairCode(this)));
 
         Date now = new Date();
@@ -586,6 +581,8 @@ public class MainActivity extends Activity {
         if (crash != null) d.append("\nLast crash: ").append(crash);
         String lastEnd = Prefs.lastCastEndText(this);
         if (lastEnd != null) d.append("\nLast share ended: ").append(lastEnd);
+        String refused = Prefs.castRefusedText(this);
+        if (refused != null) d.append("\nLast refused (TV busy): ").append(refused);
         int sleepMin = Prefs.sleepAfterMinutes(this);
         if (sleepMin > 0) {
             d.append("\nThis TV turns its screen off after ").append(sleepMin).append(sleepMin == 1 ? " minute" : " minutes")
@@ -728,7 +725,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** "New TV code": a new 4-digit code at once (the code also changes every time Office TV opens). */
+    /** "New TV code": a new 4-digit code at once (it also changes by itself after each meeting). */
     private void newCodeDialog() {
         Prefs.newPhoneSecret(this);
         PhoneServer.disconnectAll("The TV code was changed. Scan the new QR code on the TV.");

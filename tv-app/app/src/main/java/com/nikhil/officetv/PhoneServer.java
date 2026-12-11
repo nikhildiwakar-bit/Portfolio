@@ -40,6 +40,9 @@ final class PhoneServer {
     /** The mirror screen must open within this time, or the phone is told why it cannot be shown. */
     private static final long OPEN_TIMEOUT_MS = 10000;
     private static final int MAX_HANDSHAKES = 4;
+    /** What a phone shows when a laptop meeting is live on this TV (Office TV 4.9+: it is never replaced). */
+    static final String BUSY_LAPTOP = "This TV is showing a laptop right now. Ask that person to stop sharing (or press "
+            + "Back on the TV remote), then try again.";
 
     private static final Object LOCK = new Object();
     private static ServerSocket server;
@@ -170,21 +173,37 @@ final class PhoneServer {
                 closeQuietly(c);
                 return;
             }
+            // A laptop meeting that is live is never replaced by a phone (Office TV 4.9+).
+            boolean laptop = CastActivity.liveBlocking();
+            boolean phoneBusy;
             synchronized (LOCK) {
-                if (active != null && !active.ended) {
+                phoneBusy = active != null && !active.ended;
+                if (phoneBusy || laptop) {
                     session = null;
                 } else {
                     session = new Session(c);
                     active = session;
                 }
             }
-            if (session == null) {
+            if (session == null && phoneBusy) {
                 DebugHooks.event("phone=rejected reason=busy");
                 out.write(MirrorProtocol.rejectReply(MirrorProtocol.REJECT_BUSY));
                 out.flush();
                 closeQuietly(c);
                 return;
             }
+            if (session == null) {
+                // Every phone version shows REJECT_BUSY as "another phone", so: the TV proves itself, then says why in
+                // a BYE (phones show its text) and closes. Nothing of the phone is shown.
+                DebugHooks.event("phone=rejected reason=laptop");
+                CrashLog.note(app, "Phone refused: a laptop meeting is live on this TV.");
+                out.write(MirrorProtocol.okReply(secret, MirrorProtocol.nonceOf(hello)));
+                MirrorProtocol.writeMessage(out, MirrorProtocol.T_BYE, MirrorProtocol.byePayload(true, BUSY_LAPTOP));
+                out.flush();
+                closeQuietly(c);
+                return;
+            }
+            RelayManager.meetingStarted(app);
             out.write(MirrorProtocol.okReply(secret, MirrorProtocol.nonceOf(hello)));
             out.flush();
             c.setSoTimeout(READ_TIMEOUT_MS);
@@ -458,9 +477,12 @@ final class PhoneServer {
             } else {
                 close.run();
             }
+            boolean was;
             synchronized (LOCK) {
-                if (active == this) active = null;
+                was = active == this;
+                if (was) active = null;
             }
+            if (was) RelayManager.meetingEnded(app);
             if (cb != null) {
                 onEnd = null;
                 cb.run();

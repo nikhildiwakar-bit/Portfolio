@@ -23,7 +23,7 @@ import * as otv from '../../../tv/otv.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, '../../..');
 export const SHOTS = process.env.OTV_SHOTS || join(tmpdir(), 'officetv-shots');
-// Office TV 3.6+ shows a new 4-digit code every time it opens; older TVs keep a 10-symbol code.
+// Office TV 3.6+ shows a 4-digit code (4.9+: a new one after each meeting); older TVs keep a 10-symbol code.
 export const CODE_A = '4821';         // "Conference Room", answers
 export const CODE_B = '7390';         // "Reception", never answers (switched off, or a mistyped code)
 export const CODE_C = '2615';         // "Board Room", answers; used for real screen sharing
@@ -466,12 +466,16 @@ export function receiverFor(tv, { delayMs = 300, init = [], ip, relay, viewport 
     return r;
 }
 
-/** Resolves with {time, width, ...} once the receiver shows moving video. */
+/**
+ * Resolves with {time, width, ...} once the receiver shows moving video (4.9+: not while it is still attached hidden,
+ * during the hold for another TV on the same code).
+ */
 export function receiverPlaying(p) {
     return until(() => p.evaluate(() => {
         const v = document.getElementById('video');
         const s = v.srcObject;
         if (!s || v.paused || v.videoWidth === 0 || v.readyState < 2 || !window.__otvCast || window.__otvCast.state !== 'playing') return null;
+        if (v.style.visibility === 'hidden' || !window.__otvCast.shown) return null;
         const cs = getComputedStyle(v);
         const r = v.getBoundingClientRect();
         return { time: v.currentTime, width: v.videoWidth, height: v.videoHeight, fit: cs.objectFit,

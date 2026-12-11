@@ -2,8 +2,8 @@
 // otv.js, screen sharing in cast.js. The ?v= queries keep app.js, cast.js and otv.js from mixing versions
 // in a browser cache; bump them together (and the one in index.html) whenever a file changes.
 //
-// One screen: type the code the TV shows (4 digits on Office TV 3.6+, which shows a new one every time it
-// opens; 10 letters and numbers on older TVs) and press Share screen. Nothing is saved: the code is typed
+// One screen: type the code the TV shows (4 digits on Office TV 3.6+; 4.9+ shows a new one after each meeting;
+// 10 letters and numbers on older TVs) and press Share screen. Nothing is saved: the code is typed
 // each time. Nothing talks to the relay until Share screen is pressed, and the relay connection is closed
 // again when sharing ends.
 import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, normalizeCode, normalizeRelay, parsePairFragment } from './otv.js?v=4';
@@ -255,6 +255,7 @@ const TV_STOP_TEXT = {
     replaced: ['Another laptop is sharing to this TV now.', 'Someone else started sharing to the same TV.'],
     disconnected: ['The TV lost the connection to this laptop.', 'The Wi-Fi between this laptop and the TV dropped for too long.'],
     timeout: ['The TV did not get this laptop in time.', 'Share again.'],
+    conflict: ['Two TVs have the same code.', 'Nothing was shown, and the TV gets a new code now. Type the code shown on the TV, then share again.'],
 };
 const TV_STATE_TEXT = {
     'screen-off': ['The TV screen turned off.', 'The TV went to standby. Sharing goes on if it is switched back on within 10 minutes.'],

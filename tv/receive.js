@@ -7,7 +7,13 @@ import { CastReceiver, parseReceiverFragment } from './cast.js?v=17';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
-const bridge = window.OfficeTvCast || null; // provided by the TV app (close() only)
+// Provided by the TV app: close(), closeWith(reason) (4.2+), state(state) and conflict() (4.9+).
+const bridge = window.OfficeTvCast || null;
+
+/** Office TV 4.9+: the receiver's state, so the TV app never lets another laptop replace a live meeting. */
+function tellApp(state) {
+    try { if (bridge && typeof bridge.state === 'function') bridge.state(String(state)); } catch (e) { /* older app */ }
+}
 
 function show(text, sub) {
     $('status').hidden = !text;
@@ -28,13 +34,18 @@ const END_TEXT = {
     'tv-error': 'Screen sharing stopped because of a problem on this TV.',
     network: 'Screen sharing works only from a laptop on the same network as this TV.',
     denied: 'The guest laptop was not allowed to share.',
+    conflict: 'Another TV has the same code, so nothing was shown here.',
 };
-const END_SUB = { network: 'Connect the laptop to the same Wi-Fi as this TV, then share again.' };
+const END_SUB = {
+    network: 'Connect the laptop to the same Wi-Fi as this TV, then share again.',
+    conflict: 'This TV gets a new code now. Share again with the code shown on the TV.',
+};
 
 function finish(reason) {
     closeGuest(false);
     $('cam').hidden = true;
     video.srcObject = null;
+    video.style.visibility = '';
     note('');
     $('sound').hidden = true;
     show(END_TEXT[reason] || END_TEXT.stopped, END_SUB[reason] || 'Returning to the previous screen…');
@@ -48,12 +59,16 @@ function finish(reason) {
 
 let guestDone = null;
 
-/** Shows the question with the check number; resolves true (Allow) or false (Don't allow). */
+/**
+ * Shows the question with the check number; resolves true (Allow) or false (Don't allow). "Don't allow" has the focus
+ * first, so a stray OK on the remote never lets a laptop in; the arrows move to "Allow".
+ */
 function askGuest(pin) {
     closeGuest(false);
     $('guestPin').textContent = String(pin || '');
     $('guest').hidden = false;
-    $('guestAllow').focus();
+    $('guestDeny').focus();
+    tellApp('approval');
     return new Promise(resolve => { guestDone = resolve; });
 }
 
@@ -61,7 +76,11 @@ function closeGuest(answer) {
     const done = guestDone;
     guestDone = null;
     $('guest').hidden = true;
-    if (done) done(answer);
+    if (done) {
+        const rx = window.__otvCast;
+        if (rx && rx.state !== 'ended') tellApp(rx.state);
+        done(answer);
+    }
 }
 
 $('guestAllow').addEventListener('click', () => closeGuest(true));
@@ -116,7 +135,20 @@ function frameStats() {
     return { tvMs, screen: Math.round(window.innerWidth * dpr) + 'x' + Math.round(window.innerHeight * dpr) };
 }
 
+/**
+ * Office TV 4.9: the laptop is on this network, but the TV waits a moment in case another TV answered too. The stream
+ * goes to the video now, hidden and muted under the black status screen, so the first frames of a still screen are
+ * not lost; play() shows it.
+ */
+function prepare(stream) {
+    video.style.visibility = 'hidden';
+    video.muted = true;
+    if (video.srcObject !== stream) { video.srcObject = stream; watchFrames(stream); }
+    try { const p = video.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* shown by play() later */ }
+}
+
 async function play(stream) {
+    video.style.visibility = '';
     if (video.srcObject !== stream) { video.srcObject = stream; watchFrames(stream); }
     video.muted = false;
     try {
@@ -131,7 +163,7 @@ async function play(stream) {
 }
 
 function unmute() {
-    if (!video.srcObject || !$('guest').hidden) return;
+    if (!video.srcObject || !$('guest').hidden || video.style.visibility === 'hidden') return;
     video.muted = false;
     video.play().then(() => { $('sound').hidden = true; }).catch(() => { video.muted = true; });
 }
@@ -151,12 +183,16 @@ function main() {
     show('Waiting for the laptop…', 'Screen sharing is starting.');
     const rx = new CastReceiver(Object.assign({}, params, {
         onstate: s => {
+            tellApp(s); // 'ended' too, before the closing text: the TV is free for "Share again" at once
             if (s === 'connecting') show('Connecting to the laptop…');
-            else if (s === 'playing') { show(''); note(''); }
+            else if (s === 'playing') { if (rx.shown) show(''); note(''); }
             else if (s === 'reconnecting') note('Reconnecting to the laptop…');
         },
-        ontrack: stream => { play(stream); },
+        onprepare: stream => { prepare(stream); },
+        ontrack: stream => { show(''); play(stream); },
         onend: reason => finish(reason),
+        // Office TV 4.9+: another TV answered this session (two TVs with one code): this TV gets a new code.
+        onconflict: () => { try { if (bridge && typeof bridge.conflict === 'function') bridge.conflict(); } catch (e) { /* older app */ } },
         extraStats: frameStats,
         video: window.OfficeTvVideo || null, // Office TV 3.7+: the laptop's stream decoded by the TV's hardware
         approve: askGuest,                    // Office TV 4.3+: a laptop on another network may share once allowed

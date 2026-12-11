@@ -74,7 +74,10 @@ public class ControlService extends Service {
         watchScreenOn();
     }
 
-    /** The TV woke from standby: Office TV comes to the front (HomeScreen.tvStarted). Boot is BootReceiver. */
+    /**
+     * The TV woke from standby: Office TV comes to the front (HomeScreen.tvStarted; the code stays) and the code is
+     * checked again for another TV (RelayManager.screenOn). Boot is BootReceiver.
+     */
     private android.content.BroadcastReceiver screenOn;
 
     private void watchScreenOn() {
@@ -83,6 +86,11 @@ public class ControlService extends Service {
             @Override
             public void onReceive(Context c, Intent i) {
                 HomeScreen.tvStarted(c, "screen on");
+                try {
+                    RelayManager.screenOn(c);
+                } catch (RuntimeException e) {
+                    CrashLog.note(c, "Code check on screen on: " + e);
+                }
             }
         };
         try {
