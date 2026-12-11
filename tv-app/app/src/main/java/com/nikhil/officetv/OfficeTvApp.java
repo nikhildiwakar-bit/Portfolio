@@ -24,6 +24,14 @@ public class OfficeTvApp extends Application {
         return started > 0;
     }
 
+    /** Office TV 4.9: our screens in the resumed state (AutoOpen: is Office TV really what is on screen?). */
+    private static volatile int resumedCount;
+
+    /** True while an Office TV screen is resumed (in front, not only started behind another app or a dialog). */
+    static boolean resumed() {
+        return resumedCount > 0;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -50,10 +58,14 @@ public class OfficeTvApp extends Application {
             public void onActivityCreated(Activity a, Bundle b) {}
 
             @Override
-            public void onActivityResumed(Activity a) {}
+            public void onActivityResumed(Activity a) {
+                resumedCount++;
+            }
 
             @Override
-            public void onActivityPaused(Activity a) {}
+            public void onActivityPaused(Activity a) {
+                if (resumedCount > 0) resumedCount--;
+            }
 
             @Override
             public void onActivitySaveInstanceState(Activity a, Bundle b) {}

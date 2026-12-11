@@ -169,6 +169,11 @@ final class Commands implements RelayClient.Handler {
         o.put("accessibility", Actions.accessibilityOn());
         o.put("needsPermission", !Actions.canOpenFromBackground(c));
         o.put("keepAwake", Prefs.keepAwake(c));
+        // Office TV 4.9 (additive): the last automatic opening at power-on ("ok", "blocked-setup", "lost-race",
+        // "" before the first; "off" when "When the TV turns on" is set to the TV's home) and whether Office TV is
+        // the TV's home app.
+        o.put("autoOpen", Prefs.autoOpen(c) ? Prefs.lastAutoOpenResult(c) : "off");
+        o.put("homeApp", HomeScreen.isDefault(c));
         o.put("webview", engine == null ? "" : engine);
         o.put("webviewOk", WebViewInfo.problem(c) == null);
         o.put("casting", !CastActivity.currentSession().isEmpty());

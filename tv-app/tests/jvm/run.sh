@@ -3,7 +3,7 @@
 # and org.json. Exit 0 only if everything passed.
 #
 #   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest and
-#                                (with ANDROID_ALL_JAR) CommandsTest
+#                                (with ANDROID_ALL_JAR) CommandsTest, CodeLifetimeTest and AutoOpenPolicyTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
 #   run.sh e2e <relay> <code> [--trust cert.pem]   run the stand-in TV (E2EHarness)
 #   run.sh live [relay]          RelayLiveTest against https://ntfy.sh (exit 2 = no network / 429)
@@ -105,10 +105,11 @@ J
   if filtered javac --release 8 -encoding UTF-8 -nowarn -d "$OUT/app/classes" -cp "$ANDROID_ALL_JAR:$ZXING_JAR" @"$OUT/app/sources.txt"; then
     suite "CommandsTest (TV app command contract)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CommandsTest
     suite "CodeLifetimeTest (when the TV code is renewed)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CodeLifetimeTest
+    suite "AutoOpenPolicyTest (Office TV comes to the front when the TV turns on)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.AutoOpenPolicyTest
   else
     echo "!! FAILED: app sources did not compile for CommandsTest"; FAILED=1
   fi
 else
-  echo "(skipping the Android org.json pass and CommandsTest: $ANDROID_ALL_JAR not found)"
+  echo "(skipping the Android org.json pass, CommandsTest and AutoOpenPolicyTest: $ANDROID_ALL_JAR not found)"
 fi
 if [ "$FAILED" = 0 ]; then echo "ALL JVM TESTS PASSED"; else echo "JVM TESTS FAILED"; exit 1; fi

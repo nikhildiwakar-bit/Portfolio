@@ -5,36 +5,47 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.os.SystemClock;
 
 /**
  * Office TV opening when the TV starts. Two ways, so it works on as many TVs as possible:
  * <ul>
  * <li>As the TV's home screen (the HomeScreen alias in the manifest): Android itself opens it at start-up and on
- * Home. Only offered on TVs; the person picks it once ("Always").</li>
- * <li>Where the TV does not let another app be its home screen (some Google TV models): when the TV starts or
- * wakes from standby, Office TV opens itself (Android 10+ needs the one-time "Display over other apps" or
- * Accessibility setup that screen sharing already asks for).</li>
+ * Home. Only offered on TVs; the person picks it once (Home → Office TV → Always, or "Make Office TV the home
+ * app" on the setup card, which asks Android for the home role), or IT sets it with adb.</li>
+ * <li>On every TV, whether or not it allows another home screen: when the TV starts, wakes from standby or leaves
+ * the screensaver, Office TV brings itself to the front (AutoOpen; Android 10+ needs the one-time "Display over
+ * other apps" or Accessibility setup that screen sharing already asks for).</li>
  * </ul>
- * Back and "Other TV apps" open the TV's own launcher.
+ * Back on the Office TV home screen stays there. "Other TV apps" opens the TV's own launcher (and Office TV does
+ * not come back until the TV is switched off and on again).
+ *
+ * <p>Home during a share: MainActivity, CastActivity and PhoneMirrorActivity share one task (same affinity, all
+ * singleTask). With the stock launcher as home, Home hides the share and it ends after 30 s (CastActivity
+ * HIDDEN_END_MS). With Office TV as home, Home either does the same (where Android starts the home screen as a
+ * separate home-type instance) or brings the existing MainActivity forward, which closes the screens above it and
+ * ends the share at once. Either way Home leaves a share; the task affinity is left as it is (the Back and stop
+ * flows depend on it). Opening MainActivity explicitly would also close a share above it, so AutoOpen never opens
+ * it while a share or phone mirroring is on screen or opening: an automatic opening never ends a meeting.
  */
 final class HomeScreen {
     private static final String ALIAS = "com.nikhil.officetv.HomeScreen";
-    /** One automatic opening per wake-up, however many start-up broadcasts arrive. */
-    private static final long DEBOUNCE_MS = 10000;
-    private static long lastOpen;
+    /** Google's TV launchers (Android TV, Google TV, the older Leanback launcher), watched even if not found. */
+    static final String[] KNOWN_LAUNCHERS = {
+        "com.google.android.tvlauncher", "com.google.android.apps.tv.launcherx", "com.google.android.leanbacklauncher",
+    };
 
     private HomeScreen() {}
 
     /** Offers Office TV as a home app on TVs only (a phone with the same APK must never get it as home). */
     static void offer(Context c) {
         try {
-            // Debug builds (the CI emulators) keep the emulator's launcher as the only home screen, so Home in
-            // the smoke tests never stops at Android's "choose a home app" dialog.
-            boolean tv = !Device.isPhone(c) && !BuildConfig.DEBUG;
+            boolean phone = Device.isPhone(c);
+            // Debug builds (the CI emulators) do not turn it on themselves, so Home in the smoke tests never stops at
+            // Android's "choose a home app" dialog; a test can still turn it on with "pm enable".
+            if (!phone && BuildConfig.DEBUG) return;
             PackageManager pm = c.getPackageManager();
             ComponentName cn = new ComponentName(c.getPackageName(), ALIAS);
-            int want = tv ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+            int want = phone ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
             if (pm.getComponentEnabledSetting(cn) != want) pm.setComponentEnabledSetting(cn, want, PackageManager.DONT_KILL_APP);
         } catch (RuntimeException e) {
             CrashLog.note(c, "Home screen option: " + e);
@@ -52,21 +63,42 @@ final class HomeScreen {
         }
     }
 
-    /** The TV started or woke up: bring Office TV to the front (unless Android does it as the home screen). */
-    static void tvStarted(Context c, String why) {
+    /** True when the HomeScreen alias is on (Office TV is offered as a home app; release builds on TVs). */
+    static boolean offered(Context c) {
         try {
-            if (Device.isPhone(c) || isDefault(c) || OfficeTvApp.inForeground() || CastActivity.busy()) return;
-            long now = SystemClock.elapsedRealtime();
-            if (lastOpen != 0 && now - lastOpen < DEBOUNCE_MS) return;
-            lastOpen = now;
-            Intent i = new Intent(c, MainActivity.class)
-                    .setAction(Intent.ACTION_MAIN)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            c.startActivity(i);
-            DebugHooks.event("home=auto-open " + why);
+            ComponentName cn = new ComponentName(c.getPackageName(), ALIAS);
+            return c.getPackageManager().getComponentEnabledSetting(cn) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
         } catch (RuntimeException e) {
-            CrashLog.note(c, "Open on TV start (" + why + "): " + e);
+            return false;
         }
+    }
+
+    /**
+     * Packages of the TV's home screens (launchers): every HOME activity on the TV except Office TV and Settings'
+     * start-up placeholder, plus Google's TV launchers. RemoteA11yService watches these for windows only.
+     */
+    static String[] launcherPackages(Context c) {
+        java.util.LinkedHashSet<String> s = new java.util.LinkedHashSet<>();
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            for (ResolveInfo r : c.getPackageManager().queryIntentActivities(home, 0)) {
+                if (r.activityInfo == null) continue;
+                String p = r.activityInfo.packageName;
+                if (p == null || c.getPackageName().equals(p) || "com.android.settings".equals(p)) continue;
+                s.add(p);
+            }
+        } catch (RuntimeException e) {
+            CrashLog.note(c, "Home apps: " + e);
+        }
+        for (String p : KNOWN_LAUNCHERS) s.add(p);
+        return s.toArray(new String[0]);
+    }
+
+    /** "Other TV apps": the TV's own launcher, and no automatic opening until the TV is switched off and on. */
+    static boolean leaveForTvApps(Context c) {
+        AutoOpen.leftOnPurpose();
+        DebugHooks.event("home=other tv apps");
+        return openTvApps(c);
     }
 
     /** The TV's own launcher (its apps, inputs and settings), else Android settings. True if something opened. */

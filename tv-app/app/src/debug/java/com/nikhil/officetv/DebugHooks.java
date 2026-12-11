@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   POST /api/cmd      {"cmd":..,"args":{}}  runs a command exactly like one that came through the relay
  *   POST /api/tone?ms=8000                   plays a 440 Hz test tone (USAGE_MEDIA) for that long (ms=0 stops
  *                                            it), for the phone sound test (tv-app/ci/phone-smoke.sh)
+ *   POST /api/other-tv-apps                  does what the home screen's "Other TV apps" button does
  * </pre>
  */
 final class DebugHooks {
@@ -173,6 +174,12 @@ final class DebugHooks {
             } else if (method.equals("POST") && route.equals("/api/tone")) {
                 status = 200;
                 out = tone(queryInt(path, "ms", 3000));
+            } else if (method.equals("POST") && route.equals("/api/other-tv-apps")) {
+                // The "Other TV apps" button's own code path, for when the button cannot be tapped (scrolled away).
+                status = 200;
+                final Context a = app;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> HomeScreen.leaveForTvApps(a));
+                out = Actions.result(true, "Opening the TV's own apps.");
             } else if (method.equals("POST") && route.equals("/api/cmd")) {
                 status = 200;
                 JSONObject req = new JSONObject(new String(body, 0, got, "UTF-8"));
@@ -204,6 +211,8 @@ final class DebugHooks {
         s.put("castLive", CastActivity.liveBlocking());
         s.put("canOpenFromBackground", Actions.canOpenFromBackground(app));
         s.put("inForeground", OfficeTvApp.inForeground());
+        s.put("resumed", OfficeTvApp.resumed());
+        s.put("leftOnPurpose", AutoOpen.hasLeftOnPurpose());
         return s;
     }
 

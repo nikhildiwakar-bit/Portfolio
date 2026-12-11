@@ -10,7 +10,9 @@
 # Checks: install, launch, home screen (code, link, no overlapping text), no crash/ANR, removed features answer
 # "not available", screen sharing from the background (open, one screen per session, a live share refused to another
 # laptop but replaced by the same browser (4.9), Back, stop), the relay reaches CONNECTED, a real encrypted ping +
-# cast start/stop through ntfy.sh (relay-cast.mjs), restarts (the TV code and tvId are kept, 4.9).
+# cast start/stop through ntfy.sh (relay-cast.mjs), Office TV coming to the front after standby/wake-up and power-on
+# (never waking a sleeping TV, no bounce-back after "Other TV apps", Back stays on the home screen), restarts (the TV
+# code and tvId are kept, 4.9).
 # Writes $OTV_OUT/results.txt (PASS/FAIL/WARN lines), screenshots, UI dumps, logcat.txt and otv-test.env.
 # Exit 0 only if no check failed. Network problems and relay limits (HTTP 429) are warnings, not failures.
 set -u
@@ -395,6 +397,259 @@ fi
 # ---------------------------------------------------------------- keep screen on
 if [ "$(status_field keepAwake)" = true ]; then pass "keep screen on is the default"; else fail "status.keepAwake is not true by default"; fi
 if S dumpsys power | grep -i 'officetv' | grep -qi 'wake'; then pass "screen wake lock held"; else warn "no officetv wake lock in 'dumpsys power'"; fi
+
+# ---------------------------------------------------------------- power: standby, wake-up, power-on (4.9)
+# Office TV must be what is on screen whenever the TV is switched on (AutoOpen). KEYCODE_SLEEP/WAKEUP stand in for
+# the remote's power key (standby), a QUICKBOOT_POWERON broadcast for a power-on, and HOME right after the wake-up
+# for TVs whose system shows its own launcher on wake-up. Vendor behaviour (quick-start images, standby cleaners,
+# power-on input, a late BOOT_COMPLETED) cannot be reproduced on emulators: a real-TV pilot covers that.
+EXPECT_AUTO=1
+[ "$SDK" -ge 29 ] && [ "$GRANT" = none ] && EXPECT_AUTO=0
+AUTO_WANT=ok
+[ "$EXPECT_AUTO" = 0 ] && AUTO_WANT=blocked-setup
+A11Y_ON=0
+case $FLAVOR:$GRANT in full:a11y | full:both) A11Y_ON=1 ;; esac
+WAKE_AT=0
+
+# expect_front <label> [seconds]: after a wake-up or power-on with another app on top, Office TV's home screen
+# comes to the front (FAIL if not); with nothing granted on Android 10+ it cannot (PASS if the launcher stays).
+expect_front() {
+    local secs=${2:-10}
+    if [ "$EXPECT_AUTO" = 1 ]; then
+        if wait_until "$secs" resumed_is_main; then pass "$1: Office TV came to the front"; return 0; fi
+        fail "$1: Office TV not on screen after $secs s (resumed: ${RESUMED:-nothing})"
+        S dumpsys activity activities > "$OUT/dumpsys-activities-power-$(date +%s).txt"
+        screenshot "power-not-front-$(date +%s)"
+        return 1
+    fi
+    sleep "$secs"
+    if resumed_is_ours; then
+        warn "$1: Office TV came to the front although nothing is granted (Android $SDK allowed it)"
+    else
+        pass "$1: the launcher stays (nothing granted, Android $SDK blocks it): ${RESUMED:-nothing}"
+    fi
+    return 1
+}
+# auto_result <mark> <seconds>: waits for the checked "home=auto-open why=.. result=.." line after the mark (AUTO_LINE).
+auto_result() {
+    local end=$(( $(date +%s) + $2 ))
+    while :; do
+        AUTO_LINE=$(otv_since "$1" 'home=auto-open why=[a-z0-9 ]+ result=(ok|blocked-setup|lost-race)')
+        [ -n "$AUTO_LINE" ] && return 0
+        [ "$(date +%s)" -ge "$end" ] && return 1
+        sleep 1
+    done
+}
+# after_wake_window: a launcher shown up to 20 s after a wake-up or power-on is answered by bringing Office TV
+# back (by design), so wait that out before putting the launcher on top on purpose.
+after_wake_window() {
+    local left=$(( WAKE_AT + 22 - $(date +%s) ))
+    [ "$left" -gt 0 ] && sleep "$left"
+    return 0
+}
+# boot_broadcast: what a TV with a quick-boot image sends at power-on (explicit, so it reaches only Office TV).
+boot_broadcast() {
+    S am broadcast -a android.intent.action.QUICKBOOT_POWERON -n "$PKG/.BootReceiver" >> "$OUT/power.log"
+    WAKE_AT=$(date +%s)
+}
+
+http GET /api/status >/dev/null
+cp "$HTTP_BODY" "$OUT/http/status-power.json"
+hm=$(jget "$HTTP_BODY" homeApp)
+if grep -q '"autoOpen"' "$HTTP_BODY" && { [ "$hm" = true ] || [ "$hm" = false ]; }; then
+    pass "status has autoOpen='$(jget "$HTTP_BODY" autoOpen)' and homeApp=$hm (4.9)"
+else
+    fail "status lacks the autoOpen / homeApp fields: $(head -c 300 "$HTTP_BODY")"
+fi
+[ "$hm" = true ] && warn "homeApp=true on a debug build (the HomeScreen alias is not turned on by debug builds)"
+no_lock_screen
+POWER=1
+
+# 1. Standby with the launcher on top, then wake-up: Office TV comes to the front and the result is recorded.
+go_home || warn "power: could not put the launcher on top (resumed: ${RESUMED:-nothing})"
+m=$(log_lines)
+if ! tv_sleep; then
+    info "power: the emulator did not go to standby (wakefulness: $(wakefulness)); power checks skipped"
+    POWER=0
+    wake_and_unlock
+fi
+if [ "$POWER" = 1 ]; then
+    sleep 2
+    tv_wake || fail "power: the emulator did not wake up (wakefulness: $(wakefulness))"
+    expect_front "standby, launcher on top: SLEEP then WAKEUP"
+    if auto_result "$m" 20; then
+        case $AUTO_LINE in
+            *"result=$AUTO_WANT"*) pass "standby: checked result logged: '$AUTO_LINE'" ;;
+            *) fail "standby: expected result=$AUTO_WANT, logged '$AUTO_LINE'" ;;
+        esac
+    else
+        fail "standby: no 'home=auto-open ... result=' line within 20 s of the wake-up"
+    fi
+    st=$(status_field autoOpen)
+    if [ "$st" = "$AUTO_WANT" ]; then pass "status.autoOpen=$st"; else fail "status.autoOpen='$st', expected $AUTO_WANT"; fi
+    screenshot 05-after-wake
+fi
+
+# 2. Standby with Office TV on top: the home screen is back after the wake-up, with the same TV code.
+if [ "$POWER" = 1 ]; then
+    resumed_is_main || { S am start -n "$MAIN_ACT" >/dev/null; wait_until 10 resumed_is_main; }
+    refresh_code
+    c0=$CODE
+    m=$(log_lines)
+    if tv_sleep; then
+        sleep 2
+        tv_wake
+        if wait_until 10 resumed_is_main; then pass "standby, Office TV on top: home screen back after WAKEUP"; else fail "standby, Office TV on top: resumed ${RESUMED:-nothing} after WAKEUP"; fi
+        sleep 3
+        refresh_code
+        if [ "$CODE" = "$c0" ] && ! log_from "$m" | grep -q 'OTV_TEST code='; then
+            pass "standby: TV code unchanged ($CODE)"
+        else
+            fail "standby: TV code changed ($c0 -> $CODE): $(log_from "$m" | grep -oE 'OTV_TEST code=.*' | head -n 2 | tr '\n' ' ')"
+        fi
+    else
+        warn "standby with Office TV on top: the emulator did not go to standby"
+    fi
+    # Back on the home screen stays there (4.9; 4.6-4.8 left for the TV's launcher).
+    if resumed_is_main; then
+        S input keyevent 4 >/dev/null
+        sleep 2
+        if resumed_is_main; then pass "Back on the home screen keeps Office TV on screen"; else fail "Back on the home screen left Office TV (resumed: ${RESUMED:-nothing})"; fi
+    fi
+fi
+
+# 3. Wake-up, then HOME at once (TVs that show their launcher on wake-up; Android 10-11 also hold back starts from
+#    the background for up to 5 s after HOME): the launcher watcher (Accessibility) and the retries at +1/+3/+7 s
+#    must still win, so this check allows 15 s.
+if [ "$POWER" = 1 ]; then
+    after_wake_window
+    go_home || warn "power: could not put the launcher on top (resumed: ${RESUMED:-nothing})"
+    m=$(log_lines)
+    if tv_sleep; then
+        sleep 2
+        S 'input keyevent 224; sleep 0.3; input keyevent 3' >/dev/null
+        WAKE_AT=$(date +%s)
+        wait_until 10 screen_awake
+        [ "$SDK" -ge 26 ] && S wm dismiss-keyguard >/dev/null
+        if [ "$A11Y_ON" = 1 ]; then
+            expect_front "wake-up then HOME (Accessibility)" 15
+        elif [ "$EXPECT_AUTO" = 1 ]; then
+            if wait_until 15 resumed_is_main; then pass "wake-up then HOME: Office TV came to the front (retries)"; else warn "wake-up then HOME: the launcher stayed (resumed: ${RESUMED:-nothing}; without Accessibility only the retries can win)"; fi
+        else
+            expect_front "wake-up then HOME" 10
+        fi
+        l=$(otv_since "$m" 'home=launcher shown.*')
+        [ -n "$l" ] && info "launcher watcher: $l"
+        auto_result "$m" 15 && info "wake-up then HOME: $AUTO_LINE"
+    else
+        warn "wake-up then HOME: the emulator did not go to standby"
+    fi
+fi
+
+# 4. Power-on (QUICKBOOT_POWERON broadcast) with the launcher on top: Office TV comes to the front.
+after_wake_window
+go_home || warn "power: could not put the launcher on top (resumed: ${RESUMED:-nothing})"
+m=$(log_lines)
+boot_broadcast
+expect_front "power-on broadcast (QUICKBOOT_POWERON), launcher on top" 15
+if auto_result "$m" 20; then
+    case $AUTO_LINE in
+        *"why=boot result=$AUTO_WANT"*) pass "power-on: checked result logged: '$AUTO_LINE'" ;;
+        *) fail "power-on: expected why=boot result=$AUTO_WANT, logged '$AUTO_LINE'" ;;
+    esac
+else
+    fail "power-on: no 'home=auto-open why=boot result=' line within 20 s"
+fi
+
+# 5. Never switch a sleeping TV on: a power-on broadcast in standby, and the background service restarting in
+#    standby (power back at night, START_STICKY, the watchdog), leave the screen off.
+if [ "$POWER" = 1 ]; then
+    after_wake_window
+    go_home >/dev/null
+    if tv_sleep; then
+        m=$(log_lines)
+        boot_broadcast
+        sleep 5
+        if screen_asleep; then pass "power-on broadcast in standby: the screen stays off"; else fail "power-on broadcast in standby switched the screen on (wakefulness: $(wakefulness))"; fi
+        if log_from "$m" | grep -q 'OTV_TEST home=auto-open why=boot skip-asleep'; then
+            pass "power-on broadcast in standby: Office TV did not open (skip-asleep)"
+        else
+            warn "no 'home=auto-open why=boot skip-asleep' line after the power-on broadcast in standby"
+        fi
+        RESTARTED=0
+        old=$OTV_PID
+        pid=$(app_pids | head -n 1)
+        if [ -n "$pid" ]; then
+            S run-as "$PKG" kill -9 "$pid" >/dev/null
+            if wait_otv 45 "$old"; then
+                RESTARTED=1
+                sleep 3
+                if screen_asleep; then pass "background service restarted in standby: the screen stays off"; else fail "the background service restarting in standby switched the screen on (wakefulness: $(wakefulness))"; fi
+            else
+                info "background service not back within 45 s in standby (wakefulness: $(wakefulness))"
+                screen_asleep || fail "the screen turned on while the app was restarting in standby"
+            fi
+        else
+            info "app process not found; restart-in-standby check skipped"
+        fi
+        tv_wake
+        if [ "$RESTARTED" = 1 ] || [ -z "$pid" ]; then
+            expect_front "WAKEUP after the standby checks" 15
+        elif wait_until 15 resumed_is_main; then
+            pass "WAKEUP after the standby checks: Office TV came to the front"
+        else
+            warn "WAKEUP after the app was killed in standby: Office TV not on screen (resumed: ${RESUMED:-nothing}); the service was not back yet"
+        fi
+        # The test API of the restarted app.
+        if ! server_up; then
+            if ! wait_otv 30 "$old"; then
+                launch_app >/dev/null
+                wait_app_on_screen 30 >/dev/null
+            fi
+            need_api "$old" "after the standby restart"
+        fi
+        refresh_code
+        save_env
+    else
+        warn "never wake a sleeping TV: the emulator did not go to standby"
+        wake_and_unlock
+    fi
+fi
+
+# 6. "Other TV apps" right after a wake-up (inside the 20 s launcher window): no bounce-back in this wake period,
+#    and Office TV comes back after the next standby/wake-up. The debug API runs the button's own code path
+#    (HomeScreen.leaveForTvApps), so the check does not depend on where the button is on this screen.
+if [ "$POWER" = 1 ] && [ "$EXPECT_AUTO" = 1 ]; then
+    resumed_is_main || { S am start -n "$MAIN_ACT" >/dev/null; wait_until 10 resumed_is_main; }
+    if tv_sleep; then
+        sleep 2
+        tv_wake
+        wait_until 10 resumed_is_main || warn "'Other TV apps': home screen not back after the wake-up (resumed: ${RESUMED:-nothing})"
+    fi
+    http POST /api/other-tv-apps '{}' >/dev/null
+    if wait_until 5 resumed_not_ours; then
+        pass "'Other TV apps' leaves Office TV: $RESUMED"
+        sleep 10
+        if resumed_is_ours; then
+            fail "'Other TV apps': Office TV came back by itself within 10 s ($RESUMED)"
+        else
+            pass "'Other TV apps': no bounce-back within 10 s (${RESUMED:-nothing} on top)"
+        fi
+        if [ "$(status_field leftOnPurpose)" = true ]; then pass "'Other TV apps' is remembered for this wake period"; else warn "status.leftOnPurpose is not true after 'Other TV apps'"; fi
+        if tv_sleep; then
+            sleep 2
+            tv_wake
+            expect_front "next standby/wake-up after 'Other TV apps'"
+        else
+            warn "'Other TV apps': the emulator did not go to standby for the next wake-up"
+        fi
+    else
+        fail "'Other TV apps' did not leave Office TV (resumed: ${RESUMED:-nothing})"
+    fi
+fi
+wake_and_unlock
+resumed_is_ours || { S am start -n "$MAIN_ACT" >/dev/null; wait_until 10 resumed_is_main; }
+crash_scan "power"
 
 # ---------------------------------------------------------------- process death
 crash_scan "before restarts"

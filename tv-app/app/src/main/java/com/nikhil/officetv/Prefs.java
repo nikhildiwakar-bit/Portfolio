@@ -95,6 +95,46 @@ final class Prefs {
         p(c).edit().putBoolean("camera_asked", true).apply();
     }
 
+    // ---------- Office TV when the TV turns on (4.9, AutoOpen) ----------
+
+    /** "When the TV turns on": true = Office TV comes to the front (default), false = the TV's own home screen. */
+    static boolean autoOpen(Context c) {
+        return p(c).getBoolean("auto_open", true);
+    }
+
+    static void setAutoOpen(Context c, boolean on) {
+        p(c).edit().putBoolean("auto_open", on).apply();
+    }
+
+    /** The last automatic opening: why ("screen on", "boot", ...) and result (AutoOpenPolicy.OK, ...). */
+    static void lastAutoOpen(Context c, String why, String result) {
+        p(c).edit().putString("auto_open_why", why == null ? "" : why)
+                .putString("auto_open_result", result == null ? "" : result)
+                .putLong("auto_open_at", System.currentTimeMillis()).apply();
+    }
+
+    /** "ok", "blocked-setup", "lost-race", or "" before the first one. */
+    static String lastAutoOpenResult(Context c) {
+        return p(c).getString("auto_open_result", "");
+    }
+
+    /** E.g. "ok (screen on, 08:01)", or null before the first automatic opening. */
+    static String lastAutoOpenText(Context c) {
+        long at = p(c).getLong("auto_open_at", 0);
+        String time = at == 0 ? null
+                : new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
+        return AutoOpenPolicy.describe(lastAutoOpenResult(c), p(c).getString("auto_open_why", ""), time);
+    }
+
+    /** True once "Make Office TV the home app" was tried and the TV did not allow it (the row is not shown again). */
+    static boolean homeAppAsked(Context c) {
+        return p(c).getBoolean("home_app_asked", false);
+    }
+
+    static void setHomeAppAsked(Context c) {
+        p(c).edit().putBoolean("home_app_asked", true).apply();
+    }
+
     static boolean keepAwake(Context c) {
         return p(c).getBoolean("keep_awake", true);
     }
