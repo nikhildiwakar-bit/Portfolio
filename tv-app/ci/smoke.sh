@@ -542,11 +542,17 @@ fi
 [ "$hm" = true ] && warn "homeApp=true on a debug build (the HomeScreen alias is not turned on by debug builds)"
 no_lock_screen
 POWER=1
+if [ "${SDK:-0}" -lt 26 ]; then
+    # Android 5-7 emulator images lose adb after standby (every command then hangs until the job times out), so the
+    # standby checks run on the Android 8+ images only; the decision logic is the same and has its own unit test.
+    info "power: standby checks skipped on the Android $SDK emulator image (adb does not survive standby there)"
+    POWER=0
+fi
 
 # 1. Standby with the launcher on top, then wake-up: Office TV comes to the front and the result is recorded.
 go_home || warn "power: could not put the launcher on top (resumed: ${RESUMED:-nothing})"
 m=$(log_lines)
-if ! tv_sleep; then
+if [ "$POWER" = 1 ] && ! tv_sleep; then
     info "power: the emulator did not go to standby (wakefulness: $(wakefulness)); power checks skipped"
     POWER=0
     wake_and_unlock
