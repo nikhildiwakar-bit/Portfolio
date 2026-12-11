@@ -64,6 +64,8 @@ public class CastActivity extends Activity {
     static final String EXTRA_URL = "cast_url";
     static final String EXTRA_SESSION = "cast_session";
     static final String EXTRA_OWNER = "cast_owner";
+    /** Line mode (4.9+): the ticket of the laptop whose turn it is ("" for older websites). */
+    static final String EXTRA_TICKET = "cast_ticket";
 
     private static final String TAG = "OfficeTV";
     /** The receiver page must finish loading within this time. */
@@ -139,22 +141,33 @@ public class CastActivity extends Activity {
     private static long liveSince;
 
     /**
-     * The answer to "may this new cast start now?" ({@link #startDecision}): ALLOW or BUSY. A queue mode (planned)
-     * adds QUEUED next to BUSY, so a second laptop waits for the live meeting to end instead of being refused.
+     * The answer to "may this new cast start now?" ({@link #startDecision}): ALLOW or BUSY, and in line mode (4.9+,
+     * {@link QueueManager#admit}) QUEUED: the laptop is in the line and waits for its turn (queue = its place).
      */
     static final class StartDecision {
-        enum Kind { ALLOW, BUSY }
+        enum Kind { ALLOW, BUSY, QUEUED }
 
         final Kind kind;
         /** For the log: what is live (BUSY), or what the new session replaces (ALLOW; "" = nothing on screen). */
         final String detail;
         /** BUSY: the text the laptop shows (ok:false); "" for ALLOW. */
         final String message;
+        /** QUEUED: data.queue for the laptop (its place in the line), or null. */
+        final org.json.JSONObject queue;
 
         private StartDecision(Kind kind, String detail, String message) {
+            this(kind, detail, message, null);
+        }
+
+        private StartDecision(Kind kind, String detail, String message, org.json.JSONObject queue) {
             this.kind = kind;
             this.detail = detail;
             this.message = message;
+            this.queue = queue;
+        }
+
+        static StartDecision queued(String detail, String message, org.json.JSONObject queue) {
+            return new StartDecision(Kind.QUEUED, detail, message, queue);
         }
 
         static StartDecision allow(String replaces) {
@@ -236,8 +249,13 @@ public class CastActivity extends Activity {
      * ending: "Share again with sound", or a stop that is on its way).
      */
     static StartDecision awaitStartDecision(String session, String owner, long ms) {
+        return awaitStartDecision(session, owner, "", ms);
+    }
+
+    /** The same with the line (4.9+): QueueManager.admit decides; a QUEUED answer is final (no waiting). */
+    static StartDecision awaitStartDecision(String session, String owner, String ticket, long ms) {
         long end = now() + ms;
-        StartDecision d = startDecision(session, owner);
+        StartDecision d = QueueManager.admit(session, owner, ticket);
         while (!d.allowed()) {
             long left = end - now();
             if (left <= 0) break;
@@ -249,7 +267,8 @@ public class CastActivity extends Activity {
                     return d;
                 }
             }
-            d = startDecision(session, owner);
+            if (d.kind == StartDecision.Kind.QUEUED) break;
+            d = QueueManager.admit(session, owner, ticket);
         }
         return d;
     }
@@ -388,10 +407,15 @@ public class CastActivity extends Activity {
     }
 
     static Intent intent(Context c, String url, String session, String owner) {
+        return intent(c, url, session, owner, "");
+    }
+
+    static Intent intent(Context c, String url, String session, String owner, String ticket) {
         return new Intent(c, CastActivity.class)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_SESSION, session)
                 .putExtra(EXTRA_OWNER, owner == null ? "" : owner)
+                .putExtra(EXTRA_TICKET, ticket == null ? "" : ticket)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     }
 
@@ -464,6 +488,16 @@ public class CastActivity extends Activity {
         return true;
     }
 
+    /** Line mode: the person at the TV ended the current turn (Call now): the share closes, the next is called. */
+    static void endTurn() {
+        final CastActivity a;
+        synchronized (LOCK) {
+            a = current.get();
+            if (a == null || currentSession.isEmpty()) return;
+        }
+        a.ui.post(() -> a.end("turn", true));
+    }
+
     // ---------- the screen ----------
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -484,6 +518,10 @@ public class CastActivity extends Activity {
     private long meetingId;
     /** Why the share of failEndSession ended, when the message alone does not say it ("renderer-killed"). */
     private String failEnd, failEndSession;
+    /** Line mode (4.9+): the chip, hints and line panel over the picture; the double Back and the long OK. */
+    private LinePanel linePanel;
+    private long lastBackAt, okDownAt;
+    private boolean okLong;
 
     private final Runnable loadTimeout = () -> {
         if (!pageLoaded) {
@@ -518,6 +556,13 @@ public class CastActivity extends Activity {
             }
         }));
         if (Build.VERSION.SDK_INT >= 30) minimalPostProcessing(w);
+        try {
+            linePanel = new LinePanel(this, root, kit, ui, () -> end("turn", true));
+            linePanel.attach();
+        } catch (RuntimeException e) {
+            linePanel = null;
+            CrashLog.note(this, "Line panel: " + e);
+        }
         synchronized (LOCK) {
             current = new WeakReference<>(this);
         }
@@ -551,6 +596,9 @@ public class CastActivity extends Activity {
             return;
         }
         String owner = cleanOwner(intent.getStringExtra(EXTRA_OWNER));
+        String ticket = intent.getStringExtra(EXTRA_TICKET);
+        // Line mode: the line's order is the same safety net (decided before LOCK: QueueManager asks startDecision).
+        StartDecision lineD = QueueManager.lineMode(this) ? QueueManager.admit(s, owner, ticket == null ? "" : ticket) : null;
         boolean phone = PhoneServer.current() != null;
         StartDecision d;
         String replaced = "";
@@ -565,6 +613,7 @@ public class CastActivity extends Activity {
             // Safety net behind Commands.cast: a meeting that became live meanwhile is never replaced.
             d = currentSession.isEmpty() || web == null ? StartDecision.allow("")
                     : startDecision(s, owner, currentSession, liveOwner, liveState, now() - liveSince, phone);
+            if (d.allowed() && lineD != null && !lineD.allowed() && !s.equals(currentSession)) d = lineD;
             if (d.allowed()) {
                 if (web != null && !currentSession.isEmpty()) replaced = currentSession;
                 session = s;
@@ -1105,7 +1154,8 @@ public class CastActivity extends Activity {
     /** What the laptop is told when the TV ends the share for `reason` (null: the page or the laptop ended it). */
     private String laptopReason(String reason) {
         if ("hidden".equals(reason)) return hiddenScreenOff ? "screen-off" : "other-app";
-        if ("back".equals(reason)) return "back";
+        if ("turn".equals(reason)) return "turn-ended";
+        if ("back".equals(reason)) return QueueManager.lineMode(this) ? "turn-ended" : "back";
         if ("message".equals(reason)) return "tv-error";
         return null;
     }
@@ -1133,6 +1183,10 @@ public class CastActivity extends Activity {
             }
         }
         RelayManager.meetingEnded(this);
+        // Line mode: the TV ended this turn (Back, Call now, hidden, a problem): the next person is called at once; the
+        // laptop's own end keeps its seat 3 s for "Share again with sound".
+        boolean byLaptop = "stopped".equals(reason) || "receiver".equals(reason) || reason.startsWith("page-");
+        QueueManager.presenterEnded(this, session, !byLaptop);
         if (goHome && visible) {
             try {
                 startActivity(new Intent(this, MainActivity.class));
@@ -1144,15 +1198,80 @@ public class CastActivity extends Activity {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
+    /** Line mode: Back twice within this time ends the current turn. */
+    private static final long DOUBLE_BACK_MS = 3000;
+    /** Line mode: OK held this long opens the line panel. */
+    private static final long LONG_OK_MS = 600;
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int k = event.getKeyCode();
-        if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+        boolean up = event.getAction() == KeyEvent.ACTION_UP;
+        boolean line = linePanel != null && QueueManager.lineMode(this);
+        boolean back = k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE;
+        boolean menu = k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO || k == KeyEvent.KEYCODE_GUIDE;
+        if (line && linePanel.isOpen()) {
+            if (back || menu) {
+                if (up) linePanel.close();
+                return true;
+            }
+            return super.dispatchKeyEvent(event); // the panel's buttons
+        }
+        if (back) {
             // Handled here so the page can never swallow it; acted on when the key is released.
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) end("back", true);
+            if (up && !event.isCanceled()) {
+                if (!line) {
+                    end("back", true);
+                } else if (now() - lastBackAt < DOUBLE_BACK_MS) {
+                    linePanel.hideHint();
+                    end("back", true);
+                } else {
+                    // Line mode: a second press ends the turn (one stray press does not cut a presenter off).
+                    lastBackAt = now();
+                    String who = linePanel.presenterName();
+                    linePanel.hint(who.isEmpty() ? "Press Back again to end this turn" : "Press Back again to end " + who + "'s turn",
+                            DOUBLE_BACK_MS);
+                }
+            }
             return true;
         }
+        // The guest question in the page keeps the remote (no panel while it is shown).
+        boolean guest = "approval".equals(liveState());
+        if (line && !guest && menu) {
+            if (up) linePanel.open();
+            return true;
+        }
+        if (line && !guest && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) {
+                    okDownAt = now();
+                    okLong = false;
+                } else if (!okLong && now() - okDownAt >= LONG_OK_MS) {
+                    okLong = true;
+                    linePanel.open();
+                }
+                return true;
+            }
+            if (up) {
+                if (!okLong && !event.isCanceled()) {
+                    // A short press: the page gets it as usual (unmute, buttons).
+                    super.dispatchKeyEvent(new KeyEvent(event.getDownTime(), event.getEventTime(), KeyEvent.ACTION_DOWN, k, 0));
+                    super.dispatchKeyEvent(event);
+                }
+                okLong = false;
+                return true;
+            }
+        }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        // Touch panels in line mode: a tap shows [Line (n)] [End turn] for 5 s, and still reaches the page.
+        if (linePanel != null && ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && QueueManager.lineMode(this)) {
+            linePanel.showTouchBar();
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
@@ -1294,6 +1413,7 @@ public class CastActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (linePanel != null) linePanel.detach();
         ui.removeCallbacksAndMessages(null);
         CrashLog.meetingEnded(this, meetingId, ending ? "closed" : "destroyed");
         releaseWeb();
@@ -1309,6 +1429,7 @@ public class CastActivity extends Activity {
         if (!ending) {
             DebugHooks.event("cast=closed reason=destroyed session=" + session);
             RelayManager.meetingEnded(this);
+            QueueManager.presenterEnded(this, session, true);
         }
         super.onDestroy();
     }

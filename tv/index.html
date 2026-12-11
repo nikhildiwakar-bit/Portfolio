@@ -213,6 +213,12 @@ body.is-live .stage { display: grid; grid-template-columns: minmax(0, 1fr); alig
 .conn-hints li + li { margin-top: 3px; }
 .conn-note { margin: 12px 0 4px; font-size: .8rem; color: var(--faint); }
 
+/* waiting in the TV's line (Office TV 4.9+ "Many laptops") */
+.queue h2 { margin: 14px 0 8px; font-size: clamp(1.3rem, 1rem + 1.1vw, 1.7rem); line-height: 1.25; letter-spacing: -.02em; }
+.queue .live-text { margin: 0 0 8px; }
+.queue-code { margin: 0 0 18px; font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; font-weight: 650; color: var(--accent-ink); }
+.queue .field { display: grid; gap: 6px; margin: 0 0 18px; }
+.queue-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 /* unsupported */
 .card-ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 18px; background: var(--accent-soft); color: var(--accent-ink); }
 .card-ic .ic { width: 24px; height: 24px; }
@@ -274,6 +280,22 @@ footer .ic { width: 16px; height: 16px; }
         </form>
       </section>
 
+      <!-- Waiting in the TV's line (Office TV 4.9+ "Many laptops"): no connection to the TV until it is this laptop's turn -->
+      <section class="card queue" id="queuePanel" aria-labelledby="queueTitle" hidden>
+        <span class="chip" id="queueChip" aria-live="polite">In line</span>
+        <h2 id="queueTitle" tabindex="-1" aria-live="polite">You are in line</h2>
+        <p class="live-text" id="queueText"></p>
+        <p class="queue-code" id="queueCode" hidden></p>
+        <div class="field">
+          <label for="lineName">Your name on the TV (optional)</label>
+          <input id="lineName" type="text" maxlength="40" autocomplete="name" placeholder="For example Ravi">
+        </div>
+        <div class="queue-actions">
+          <button class="btn btn-primary" type="button" id="shareNowBtn" hidden><svg class="ic"><use href="#i-cast"/></svg><span>Share now</span></button>
+          <button class="btn" type="button" id="leaveBtn">Leave line</button>
+        </div>
+        <p class="fine">Keep this tab open. Your screen is kept ready, but nothing is sent to the TV until your turn.</p>
+      </section>
       <!-- Phones, tablets and browsers without screen sharing -->
       <section class="card" id="unsupportedCard" aria-labelledby="unsupTitle" hidden>
         <div class="card-ic"><svg class="ic"><use href="#i-laptop"/></svg></div>
@@ -324,6 +346,7 @@ footer .ic { width: 16px; height: 16px; }
     <h2 id="helpTitle">Help</h2>
     <div class="help-grid">
       <div><h3>No TV answered?</h3><p>Type the code the TV shows right now. It changes after each meeting on that TV.</p></div>
+      <div><h3>Many laptops in a line</h3><p>If the TV shows personal codes like 4821-37, type one of them. You wait for your turn, and your screen appears by itself when the person before you stops.</p></div>
       <div><h3>Same Wi-Fi</h3><p>Connect the laptop to the same Wi-Fi as the TV. The picture goes straight from the laptop to the TV.</p></div>
       <div><h3>Sound on the TV</h3><p>Share a Chrome tab with “Also share tab audio” on. The sound plays on the TV only, not on the laptop.</p></div>
       <div id="camera"><h3>TV camera in a meeting</h3><p>If the TV has a camera, your Google Meet, Zoom or Teams call can use it while you share. Add the Office TV Camera extension to Chrome once: unzip it, open <b>chrome://extensions</b>, turn on Developer mode and choose <b>Load unpacked</b>. Then pick <b>Office TV camera</b> in the meeting’s camera settings.</p><p class="help-links"><a class="btn btn-sound" id="camZip" href="camera-extension.zip" download>Download the extension</a> <a class="btn btn-sound" id="camTest" href="camera-test.html" target="_blank" rel="noopener">Test the TV camera</a></p></div>
@@ -336,6 +359,6 @@ footer .ic { width: 16px; height: 16px; }
     <span>End-to-end encrypted. Your screen goes straight from this browser to the TV.</span>
   </footer>
 </div>
-<script type="module" src="app.js?v=21"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>

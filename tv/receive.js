@@ -3,7 +3,7 @@
 // itself, so it opens without the internet). The fragment never leaves the device; it is removed from the
 // address bar right away. `ip` lets the laptop reach the TV's real address at once and, for 4-digit codes,
 // limits sharing to laptops on the same network. See PROTOCOL.md section 8.
-import { CastReceiver, parseReceiverFragment } from './cast.js?v=17';
+import { CastReceiver, parseReceiverFragment } from './cast.js?v=18';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -35,6 +35,7 @@ const END_TEXT = {
     network: 'Screen sharing works only from a laptop on the same network as this TV.',
     denied: 'The guest laptop was not allowed to share.',
     conflict: 'Another TV has the same code, so nothing was shown here.',
+    'turn-ended': 'This turn ended. The next laptop in the line is called.',
 };
 const END_SUB = {
     network: 'Connect the laptop to the same Wi-Fi as this TV, then share again.',

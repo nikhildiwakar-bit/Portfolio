@@ -58,6 +58,22 @@
     {
       "input": "48A1",
       "output": null
+    },
+    {
+      "input": "482137",
+      "output": "482137"
+    },
+    {
+      "input": "4821 37",
+      "output": "482137"
+    },
+    {
+      "input": "4821-37",
+      "output": "482137"
+    },
+    {
+      "input": "4821370",
+      "output": null
     }
   ],
   "short": {
@@ -69,6 +85,18 @@
       "ivHex": "000102030405060708090a0b",
       "plaintext": "{\"v\":1,\"dir\":\"c2t\",\"id\":\"shortcode1\",\"ts\":1760000000000,\"cmd\":\"ping\",\"args\":{}}",
       "envelope": "otv1.AAECAwQFBgcICQoL.0VAFA9GH2wCT30kNxG7YTNw87y6kMXCQgKudkaOeMgzBelyndKNKycTmg2156PUWEiNRELb7urkH8nQPh_H1z8-adyYl8oM-YRU1dneL4ZBAdHMjUdOAgSknQKg8uG4"
+    }
+  },
+  "slot": {
+    "code": "482137",
+    "tvCode": "4821",
+    "displayCode": "4821-37",
+    "topic": "otv2a25398b225e5b3cb05848ef1cde766e1",
+    "keyHex": "dce6b1f930f17f387a5d010b8364f6f7fe9ae1ca929a2fd9bf58b29be0ff08f1",
+    "message": {
+      "ivHex": "000102030405060708090a0b",
+      "plaintext": "{\"v\":1,\"dir\":\"t2l\",\"id\":\"slotpush01\",\"ts\":1760000000000,\"ticket\":\"k3j9x0a2m1p4q8r2\",\"q\":\"turn\",\"ms\":60000}",
+      "envelope": "otv1.AAECAwQFBgcICQoL.IorVPISYiI7EfIBor0RdjDJTom-5PMUQKZ-mjTTe3_yAEnwXS0ERnt3_e9Q1SFA48BTs5avbd4tdlwh0l07x4WTkgFcTpKB8IZHGHSHRB0ufiM50i7kbznBJ2UsKCGrYlt2qz_wyPGIvoRRSKG8at_BuX4kOKfcMwZ8"
     }
   }
 }

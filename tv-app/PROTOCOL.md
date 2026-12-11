@@ -39,13 +39,20 @@ Both implementations **must** reproduce them exactly.
 the MQTT brokers (§6). 10⁴ codes are shared by every TV, so two TVs can draw the same one; a TV checks its code for
 another TV and the receivers detect a second TV on a session (§8b).
 
+**Personal codes (Office TV 4.9+, line mode, §11).** In "Many laptops" mode the TV also shows 10 personal codes: the
+TV code plus a 2-digit suffix that is unique on that TV, 6 digits, displayed as `4821-37`. Normalisation as above: 6
+digits are valid (`4821 37`, `4821-37`, `482137`), 5 and 7 are not. A personal code is bound to the first laptop that
+joins with it and is used once: when that person leaves the line, the slot gets a new suffix. Every personal code
+changes with the TV code.
+
 **Code lifetime (Office TV 4.9+).** The code survives restarts. It does **not** change when Office TV opens, on Home,
 when the screen turns on or when the app restarts. It changes only:
 
 - with **New TV code** on the home screen (which also replaces the phone secret, §10);
 - when another TV uses the same code (§8b): at once, or right after the meeting that is live on this TV (a TV in a
-  live meeting never gets a new code);
-- **2 minutes after a laptop or phone meeting ended**, unless another meeting started meanwhile (a "one-time" code:
+  live meeting never gets a new code); in line mode the line is then told `removed` / `new-meeting` and cleared;
+- **2 minutes after a laptop or phone meeting ended**, unless another meeting started meanwhile, and in line mode not
+  while people are in the line (the renewal waits until the line is empty or has expired after 30 minutes idle) (a "one-time" code:
   the next meeting gets a fresh code, so a laptop that shared to this TV cannot "Share again" onto it later from
   another room; the 2 minutes keep "Share again with sound" and a quick re-share working). A meeting cut off by a
   restart counts as ended at the restart. The plan is kept in prefs (`code_renew_at`, `code_conflict`,
@@ -59,6 +66,13 @@ All strings are UTF-8. `SHA256` is plain SHA-256.
 |---|---|
 | topic | `"otv" + hex_lower(SHA256("officetv/topic/v1:" + code)[0..16))` → 35 chars |
 | key | `SHA256("officetv/key/v1:" + code)` → 32-byte AES-256-GCM key |
+| topic, 4-digit code (3.6+) | `"otv2" + hex_lower(SHA256("officetv/topic/v2:" + code)[0..16))` → 36 chars |
+| key, 4-digit code (3.6+) | `SHA256("officetv/key/v2:" + code)` |
+| topic, 6-digit personal code (4.9+) | the topic of its TV code (its first 4 digits): one connection on the TV |
+| key, 6-digit personal code (4.9+) | `SHA256("officetv/key/v3:" + all 6 digits)` |
+
+A personal code's envelopes use the same AAD (the topic) as the TV code's, but its own key, so only that laptop (and
+the TV) can read or forge them; the TV tries the TV code's key, then the 10 personal codes' keys (a "key ring").
 
 ## 3. Message envelope (ntfy message body)
 
@@ -89,11 +103,11 @@ TV → website (`dir: "t2c"`):
 ```
 
 - `id`: 10+ random base36 chars, unique per message. `ts`: sender clock, milliseconds since epoch.
-- Each side ignores messages with its own direction (both directions share one topic).
+- Each side ignores messages with its own direction (both directions share one topic). The TV also ignores `t2l` (its pushes, §11) and websites before 4.9 ignore it too.
 - **Freshness (TV side):** accept a `c2t` message only if `|ts/1000 − event.time| ≤ 300`, where
   `event.time` is the ntfy server's receive time in seconds (so the TV's own clock doesn't matter).
   If `event.time` is missing, compare with the TV clock. Commands the relay received more than 300 s ago
-  (backlog after an outage) are dropped too, and so is any `id` seen in the last 256 messages. The
+  (backlog after an outage) are dropped too, and so is any `id` seen in the last 1024 messages (256 before 4.9). The
   laptop's clock must be roughly right; laptops sync automatically.
 - The website matches acks by `re` against the commands it sent and ignores everything else.
 - An ack is always a single envelope (`part` 0 of `parts` 1). If a result would not fit, the TV drops
@@ -107,10 +121,11 @@ as is. Office TV 3.0 has two commands:
 | `cmd` | `args` | ack |
 |---|---|---|
 | `ping` | `{}` | `ok:true`, `msg` "The TV is online.", `data` = status object |
-| `cast` | `{action:"start"\|"stop", session, owner?}` (session: 12–32 chars `[a-z0-9]`; owner, 4.9+, optional: a random per-browser id, 8–64 chars `[A-Za-z0-9_-]`) | see §8; `start` acks carry the status object in `data` |
+| `cast` | `{action:"start"\|"stop", session, owner?, ticket?}` (session: 12–32 chars `[a-z0-9]`; owner, 4.9+, optional: a random per-browser id, 8–64 chars `[A-Za-z0-9_-]`; ticket, 4.9+ line mode: the laptop's ticket from `queue join`) | see §8 and §11; `start` acks carry the status object in `data` |
+| `queue` | 4.9+: `{action:"join"\|"beat"\|"leave", ticket, name?, mqtt?}` | see §11 |
 
 **Every other command** (including `open`, `youtube`, `key`, `volume`, `apps`, `app`, `file`, `screen`,
-`awake` and `rename` from Office TV 2.x) is answered with
+`awake` and `rename` from Office TV 2.x, and `queue` on Office TV 4.8 and older) is answered with
 `{"ok":false,"msg":"This feature is not available on this TV app version."}`.
 
 Status object:
@@ -137,6 +152,8 @@ Status object:
 | `phonePort` | TCP port of the phone mirroring server (47300–47309), 0 if it is not running. |
 | `phoneConnected` | A phone is connected right now. |
 | `busy` | 4.9+: a laptop meeting is live (§8: another laptop's `cast start` is refused) or a phone is mirroring. |
+| `mode` | 4.9+: `"single"` (one laptop at a time, the default) or `"line"` (many laptops in a line, §11). |
+| `line` | 4.9+: laptops in the line (presenting, called and waiting); 0 in single mode. `features` lists `"queue"`. |
 | `tvId` | 4.9+: this TV's permanent random id (16 chars `[a-z0-9]`, made once, never renewed, not even with a new code). Two TVs that answer one code have different ids. |
 | `lastProblem` | 4.9+: the last problem recorded on the TV, `"yyyy-MM-dd HH:mm <kind>"` in the TV's local time (at most 160 chars), `""` if none. Kinds: `unexpected`, `tv-restarted`, `renderer-crashed`, `renderer-killed`, `crash`, `native-crash`, `anr`, `low-memory`, `webview-update`, `killed` (README, "Problem report"). |
 | `problems7d` | 4.9+: number of problems in the last 7 days (int). The details are on the TV's Problem report. |
@@ -203,6 +220,8 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
      on this TV. Stop it on the phone (or press Back on the TV remote), then share again." while a phone mirrors
      (`data` = status object). Nothing is opened (with a 4-digit code the laptop's offer may be out already; no
      receiver answers it). See "A live meeting is never replaced" below.
+   - 4.9+: `cast stop` without a session ("stop whatever is shown") is refused while a meeting is live:
+     `ok:false` "Screen sharing was not stopped: a meeting is live on the TV. ..."; a laptop stops its own session.
 4. Laptop publishes the **offer** as `c2r` signal messages. The receiver subscribes with
    `/sse?since=5m`, so an offer published before the page finished loading is replayed by ntfy.
 5. Receiver answers (again after ICE gathering completes) with `r2c` signal messages and plays the
@@ -233,7 +252,8 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
   Before refusing, `cast start` waits up to 1.5 s for the session on screen to end: the website's "Share again with
   sound" says `bye` on the data channel, then sends a new `start` about 300 ms later. Refusals and replacements are
   logged (`CrashLog` notes; "Last refused" and "Last share ended: another laptop started sharing" on the home screen).
-  A planned queue mode will add QUEUED next to BUSY in `startDecision`. Back on the remote always frees the TV.
+  In line mode (§11) `QueueManager.admit` decides with the line's order around it and adds QUEUED (a waiting laptop
+  gets its place, nothing opens). Back on the remote always frees the TV (in line mode it takes two presses).
 - Full screen (immersive), black, screen kept on, hardware accelerated; the screen is woken from standby.
   A native "Getting ready…" is shown until the receiver page has drawn; the page then shows its own
   "Waiting for the laptop…".
@@ -422,3 +442,92 @@ than 6 frames waiting are dropped up to the next key frame (and KEYREQ is sent).
 - **Capture policy:** on Android 10+ the TV's `AudioTrack` uses
   `setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)`, so the TV's own output is never captured
   again (on a CI emulator the phone and the TV are the same device, which would otherwise echo).
+
+## 11. Many laptops in a line (Office TV 4.9+, `queue`)
+
+A TV setting (home screen: **Laptops: One at a time** / **Laptops: Many, in a line (up to 10)**, prefs `share_mode`).
+One at a time is the default and behaves as in §8. In line mode the TV shows 10 personal codes (§1) at once, one per
+person. The first laptop to connect presents; up to 9 others join with their own codes and wait in the order they
+joined. When the presenter stops, the next one is called automatically and has a **turn window** (TV setting 30, 60 or
+120 s, default 60; prefs `turn_window_s`) to start sharing. Waiting laptops hold no WebRTC connection, only the relay.
+Code: `line/LineModel.java` (the rules, pure Java), `QueueManager.java` (Android glue), `LineDashboard` (home screen),
+`LinePanel` (cast screen); `tv/line.js` (`LineClient`, the laptop) and `tv/app.js`.
+
+### Commands (`c2t`, each with exactly one ack; the ack is sealed with the key the command came with)
+
+- `queue {action:"join", ticket, name?, mqtt}`: `ticket` 12–32 `[a-z0-9]` (the website: 16 random characters, kept for
+  the tab); `name` optional, at most 40 characters, cleaned by the TV (without one the TV shows "Laptop N"); `mqtt`:
+  the laptop has a broker (it sends beats). Sent with the TV code: the TV gives the laptop the first free personal
+  code; sent with a personal code: binds that code to the ticket. The same ticket again only updates the name.
+  - `ok:true`, `msg` "It is your turn." or "You are number 2 in line for Conference Room.", `data` =
+    `{queue:{v:1, mode:"line", state:"called"|"waiting"|"presenting", pos, of, code, turnMs, left?, beatMs, paused},
+    status:{…}}`. `pos` 1 = presenting or called; a laptop from an older website (no ticket) or a phone that is live
+    counts as place 1. `code` = this laptop's personal code (the website switches to it). `left` = ms left of the turn.
+  - `ok:false` with `data.queue.state "refused"`: the line is full ("The line for <TV> is full (10 laptops). ..."), the
+    personal code is used by another ticket ("This personal code is already used by another laptop. Use a free code
+    shown on the TV."), or the personal code is no longer valid.
+  - One-laptop mode: `data.queue = {v:1, mode:"single", state:"called"|"busy", code}`: "It is your turn." (the TV is
+    free; the website then sends `cast start`) or the busy text of §8.
+  - TVs on 4.8 or older answer "not available" (no `data.queue`): the website uses the old `cast start`.
+- `queue {action:"beat", ticket}`: the same `data.queue` (ok:false "You are no longer in the line. ..." for an unknown
+  ticket). Every 60 s, every 30 s for places 1 and 2; over MQTT only (no ntfy copy).
+- `queue {action:"leave", ticket}`: `ok:true` (the page's Leave line button and `pagehide`).
+- `cast {action:"start", session, ticket}`: presents when this ticket's person is **called** (or presenting, or within 3 s
+  after its own share ended: "Share again with sound"). A waiting ticket gets `ok:false` "You are number N in line ...
+  Please wait for your turn." with `data.queue` (QUEUED); nothing opens. Without a ticket (an older website typing the
+  TV code): presents only if nothing is live, nobody is called and the line is empty, else `ok:false` "Someone is
+  presenting on <TV name>. Please wait until the TV is free, then share again." A live presenter is never replaced
+  (§8 applies on top). The receiver URL carries the personal code the command came with, so only that laptop can
+  signal the receiver. `Commands.cast`, `CastActivity.load` and the phone check use the same decision; a phone is
+  refused while people are in the line.
+- The TV runs `queue` (and every command except `cast` and `ping`) on a fast lane: it never waits behind a `cast start`
+  (which blocks for seconds). The TV remembers the last 1024 command ids (replays).
+
+### Pushes (TV → one laptop, `dir:"t2l"`)
+
+```json
+{"v":1,"dir":"t2l","id":"…","ts":1760000000000,"ticket":"k3j9x0a2m1p4q8r2","q":"turn","ms":60000}
+```
+
+Sealed with that laptop's personal code (same topic), `ts` by the ntfy server's clock when the TV knows it. Today's
+websites and the TV ignore this direction. A page accepts a push only for its own ticket, with `|ts − now| ≤ 300 s`, and
+each `id` once. Published to every connected broker; ntfy (`cache=no`) only as stated:
+
+| `q` | Fields | When | ntfy |
+|---|---|---|---|
+| `pos` | `pos`, `of` | a waiting person's place or the line length changed | never |
+| `turn` | `ms` (window left) | called; again every 10 s while the window is open | the first one, if the TV has no broker or the laptop joined with `mqtt:false` |
+| `removed` | `why`: `skipped` (missed twice), `removed` (by the TV), `new-meeting` (new TV code), `expired` (away 15 min, or the line idle 30 min) | the person leaves the line | if no broker / `mqtt:false` |
+
+### The line (QueueManager, LineModel)
+
+| Rule | Value |
+|---|---|
+| Size | 10 (all 10 personal codes on the home screen at once; OK on a free one gives it a new code) |
+| Order | by join time; the person at the TV can Call now (ends the current turn after "End <name>'s turn?"), Move up / down, Remove, Skip the one being called, Pause / Resume the line, start a New meeting |
+| Next | called automatically when nothing is live, the line is not paused and the TV's screen is on |
+| Turn window | 30 / 60 / 120 s (default 60); first miss: to the end of the line; second: removed (`skipped`) |
+| Away | no beat for 180 s (laptops with MQTT only): grey "away"; dropped 15 min later (`expired`) |
+| Expiry | 30 min with nothing live and no activity: everyone `expired` |
+| Re-share | the presenter's own laptop ending its share keeps the seat 3 s (`Share again with sound`); the TV ending it (Back twice, Call now) calls the next at once and tells the laptop `turn-ended` |
+| Saved | prefs `queue_state` (written with `commit()` on every change); restored after a crash or power cut if under 15 min old and for the same TV code; the last presenter is called first |
+| TV code | not renewed after a meeting while the line has people; a conflict (§8b) or New TV code clears the line (`new-meeting`), each person told with their old code before the relay reconnects |
+
+### Website flow (`tv/line.js`, `tv/app.js`)
+
+1. The click on Share screen opens the screen picker (`getDisplayMedia`, user gesture) and sends `queue join` (4- and
+   6-digit codes; 10-symbol codes go straight to `cast start`). No answer within 4 s or no `data.queue`: the old start.
+2. Called: `cast start` with the ticket on the personal code's link. Waiting: the page shows its place, its personal
+   code, Leave line and an optional name; it keeps the picked stream unused, listens for pushes on its personal code
+   over MQTT only (ntfy only if no broker connects within 3 s) and beats over MQTT.
+3. `turn`: `CastSender.start(stream, {ticket})` at once, no second click. If the capture ended while waiting: "Your turn
+   - Share now" with a notification and a flashing tab title; Share now picks the screen again.
+4. A used personal code is not typed again: after the share the field shows the TV code ("Share again" joins anew).
+
+Relay cost with a broker: no ntfy messages for the line (join, beats, pushes, `cast start` and signaling over MQTT).
+MQTT blocked: about 7 ntfy messages per person (join + ack, turn, `cast start` + ack, offer, answer), no beats.
+
+**Rollout.** Personal codes need a website that sends `queue`. Until one has contacted the TV (prefs
+`queue_site_seen`), the line card on the home screen says "Personal codes work with the updated Office TV website. Until
+then: TV code <####>, one laptop at a time; others are told the TV is busy." and still shows the personal codes.
+

@@ -14,3 +14,6 @@ import './turn-worker.test.mjs';
 import './camera.test.mjs';
 import './alerts.test.mjs';
 import './conflict.test.mjs';
+import './queue.test.mjs';
+import './syntax-guard.test.mjs';
+import './personal-codes.test.mjs';

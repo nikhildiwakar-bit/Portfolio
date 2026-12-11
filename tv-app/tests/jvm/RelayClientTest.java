@@ -20,7 +20,7 @@ public final class RelayClientTest {
     static final class Recorder implements RelayClient.Handler {
         final List<String> commands = Collections.synchronizedList(new ArrayList<>());
         final List<String> states = Collections.synchronizedList(new ArrayList<>());
-        volatile CountDownLatch slow;
+        volatile CountDownLatch slow, slowCast;
 
         int count(String tag) {
             int n = 0;
@@ -60,6 +60,11 @@ public final class RelayClientTest {
                         break;
                     case "boom":
                         throw new IllegalStateException("handler bug");
+                    case "cast": {
+                        CountDownLatch c = slowCast;
+                        if (c != null) c.await(10, TimeUnit.SECONDS);
+                        break;
+                    }
                     default:
                         break;
                 }
@@ -87,6 +92,7 @@ public final class RelayClientTest {
             httpsSuite();
             httpSuite();
             offlineSuite();
+            lineSuite();
         } catch (Throwable t) {
             T.fail("unexpected exception", t);
         }
@@ -346,5 +352,150 @@ public final class RelayClientTest {
         reader.join(2000);
         T.ok(!reader.isAlive() && (System.nanoTime() - s0) / 1000000 < 2000, "stop() during a long back-off ends the reader at once");
         T.eq(RelayClient.State.STOPPED, c.state(), "state STOPPED");
+    }
+
+    // ------------------------------------------------------------------ line mode (Office TV 4.9+)
+
+    /** A Recorder that also records the origin (which code's key opened the command). */
+    static final class SlotRecorder implements RelayClient.SlotHandler {
+        final Recorder r = new Recorder();
+        final List<String> origins = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public JSONObject onCommand(String cmd, JSONObject args, RelayClient.Origin from) {
+            origins.add(cmd + " slot=" + from.slot + " code=" + from.code + " mqtt=" + from.viaMqtt);
+            return r.onCommand(cmd, args);
+        }
+
+        @Override
+        public JSONObject onCommand(String cmd, JSONObject args) {
+            return onCommand(cmd, args, new RelayClient.Origin(-1, "", false));
+        }
+
+        @Override
+        public void onState(RelayClient.State state, String detail) {
+            r.onState(state, detail);
+        }
+
+        @Override
+        public void onConflict(String why) {
+            r.onConflict(why);
+        }
+    }
+
+    static void lineSuite() throws Exception {
+        T.section("line mode: SEEN_MAX");
+        T.eq(1024, RelayClient.SEEN_MAX, "SEEN_MAX is 1024");
+
+        FakeNtfy fake = FakeNtfy.start(0, false, 30000);
+        String tv = Pairing.newShortCode(new SecureRandom());
+        String p1 = tv + "37", p2 = tv + "52", other = tv + "99";
+        SlotRecorder h = new SlotRecorder();
+        RelayClient c = new RelayClient(fake.baseUrl(), tv, h, null, null); // no MQTT broker: ntfy only
+        c.setSlotCodes(new String[] {p1, null, p2, "999999", tv + "1"});
+        T.eq(p1, c.slotCodes()[0], "ring slot 0");
+        T.eq(null, c.slotCodes()[3], "a personal code of another TV code is not taken");
+        TestController ctlTv = new TestController(fake.baseUrl(), tv, null);
+        TestController ctlP1 = new TestController(fake.baseUrl(), p1, null);
+        TestController ctlOther = new TestController(fake.baseUrl(), other, null);
+        ctlTv.subscribe(5000);
+        ctlP1.subscribe(5000);
+        ctlOther.subscribe(5000);
+        T.eq(ctlTv.topic(), ctlP1.topic(), "a personal code uses its TV code's topic");
+        c.start();
+        T.ok(T.waitFor(5000, () -> c.state() == RelayClient.State.CONNECTED), "CONNECTED");
+
+        T.section("line mode: key ring");
+        String id = ctlP1.send("queue", tag("k1"));
+        JSONObject ack = ctlP1.awaitAck(id, 5000);
+        T.ok(ack != null && ack.optBoolean("ok"), "a command sealed with a personal code's key is run and acked with that key");
+        T.ok(h.origins.contains("queue slot=0 code=" + p1 + " mqtt=false"), "origin: slot 0, the personal code: " + h.origins);
+        T.sleep(300);
+        T.eq(0, ctlTv.acksFor(id).size(), "the TV code's key cannot open that ack");
+        String tvId = ctlTv.send("ping", tag("k2"));
+        T.ok(ctlTv.awaitAck(tvId, 5000) != null, "the TV code still works");
+        T.ok(h.origins.contains("ping slot=-1 code=" + tv + " mqtt=false"), "origin of a TV-code command: slot -1");
+        T.eq(0, ctlP1.acksFor(tvId).size(), "a personal key cannot open the TV code's ack");
+        int before = h.r.count("k3");
+        ctlOther.send("queue", tag("k3"));
+        T.sleep(600);
+        T.eq(before, h.r.count("k3"), "a command sealed with a key not in the ring is ignored");
+        c.setSlotCodes(new String[] {p2});
+        String gone = ctlP1.send("queue", tag("k4"));
+        T.sleep(600);
+        T.eq(0, h.r.count("k4"), "a personal code that left the ring is ignored");
+        T.eq(0, ctlP1.acksFor(gone).size(), "and not acked");
+        c.setSlotCodes(new String[] {p1, p2});
+
+        T.section("line mode: t2l push");
+        String last = c.lastIdForTest();
+        JSONObject body = new JSONObject().put("ticket", "k3j9x0a2m1p4q8r2").put("q", "turn").put("ms", 60000);
+        T.eq(0, c.push(p1, body, RelayClient.NTFY_NEVER), "MQTT only and no broker: not sent");
+        int posts0 = countPosts(fake, "cache=no");
+        T.eq(1, c.push(p1, body, RelayClient.NTFY_IF_NO_BROKER), "no broker: over ntfy");
+        T.ok(T.waitFor(3000, () -> { synchronized (ctlP1.acks) { return !ctlP1.pushes.isEmpty(); } }), "the laptop with that code gets it");
+        JSONObject push;
+        synchronized (ctlP1.acks) {
+            push = ctlP1.pushes.get(0);
+        }
+        T.ok("t2l".equals(push.optString("dir")) && push.optInt("v") == 1 && "turn".equals(push.optString("q"))
+                && "k3j9x0a2m1p4q8r2".equals(push.optString("ticket")) && Math.abs(push.optLong("ts") - System.currentTimeMillis()) < 10000
+                && push.optString("id").length() >= 10, "push: v1 t2l with ticket, q, ms, id and ts: " + push);
+        T.ok(T.waitFor(3000, () -> countPosts(fake, "cache=no") == posts0 + 1), "posted with cache=no");
+        synchronized (ctlTv.acks) {
+            T.eq(0, ctlTv.pushes.size(), "the TV code's key cannot open it");
+        }
+        T.sleep(300);
+        T.eq(last, c.lastIdForTest(), "the echo of a push does not change since=");
+        T.eq(0, c.push("482199", body, RelayClient.NTFY_ALSO), "a code of another TV: not sent");
+        T.ok(c.sealPush(p2, body) != null && c.sealPush(p2, body).length() < RelayClient.MAX_ENVELOPE, "sealPush fits an envelope");
+
+        T.section("line mode: fast lane");
+        h.r.slowCast = new CountDownLatch(1);
+        String castId = ctlTv.send("cast", tag("blocking"));
+        T.waitFor(3000, () -> h.r.count("blocking") == 1);
+        long t0 = System.currentTimeMillis();
+        String q = ctlP1.send("queue", tag("fast"));
+        JSONObject qa = ctlP1.awaitAck(q, 3000);
+        long took = System.currentTimeMillis() - t0;
+        T.ok(qa != null && took < 300, "a 'queue' command is acked in " + took + " ms while a 'cast' blocks (8 s)");
+        h.r.slowCast.countDown();
+        T.ok(ctlTv.awaitAck(castId, 5000) != null, "the cast is acked once it finished");
+
+        T.section("line mode: replays are still dropped after 300 other commands (SEEN_MAX 1024)");
+        String replayId = RelayClient.newId();
+        String env = ctlTv.seal(replayId, System.currentTimeMillis(), "ping", tag("replay"));
+        ctlTv.publishRaw(env);
+        T.ok(ctlTv.awaitAck(replayId, 5000) != null, "first copy answered");
+        // 300 other ids marked as seen (more than the old 256).
+        for (int i = 0; i < 300; i++) ctlTv.publishRaw(ctlTv.seal(RelayClient.newId(), System.currentTimeMillis(), "ping", tag("filler")));
+        T.ok(T.waitFor(15000, () -> h.r.count("filler") == 300), "300 other commands ran");
+        ctlTv.publishRaw(env);
+        T.sleep(800);
+        T.eq(1, h.r.count("replay"), "the replay was dropped");
+
+        T.section("line mode: stopAfter sends the last pushes, then stops");
+        List<String> lastPushes = new ArrayList<>();
+        lastPushes.add(c.sealPush(p1, new JSONObject().put("ticket", "k3j9x0a2m1p4q8r2").put("q", "removed").put("why", "new-meeting")));
+        int n0;
+        synchronized (ctlP1.acks) {
+            n0 = ctlP1.pushes.size();
+        }
+        c.stopAfter(lastPushes, true);
+        T.ok(T.waitFor(3000, () -> { synchronized (ctlP1.acks) { return ctlP1.pushes.size() == n0 + 1; } }), "the 'removed' push went out");
+        String afterStop = ctlTv.send("ping", tag("afterlast"));
+        T.sleep(500);
+        T.eq(0, h.r.count("afterlast"), "no commands after stopAfter()");
+        T.eq(0, ctlTv.acksFor(afterStop).size(), "nothing acked");
+        ctlTv.close();
+        ctlP1.close();
+        ctlOther.close();
+        fake.close();
+    }
+
+    static int countPosts(FakeNtfy fake, String query) {
+        int n = 0;
+        for (String r : fake.requests()) if (r.contains(" POST ") && r.contains(query)) n++;
+        return n;
     }
 }

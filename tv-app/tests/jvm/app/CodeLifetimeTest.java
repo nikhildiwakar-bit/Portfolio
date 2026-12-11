@@ -64,6 +64,17 @@ public final class CodeLifetimeTest {
         j.meetingEnded("4444", T0 + 24 * 3600 * 1000L);
         ok(j.due(false, T0) && j.waitMs(T0) == M, "a plan more than 2 minutes away is due now (and never waits longer)");
 
+        System.out.println("-- line mode (4.9+): the after-meeting renewal waits while the line holds the code");
+        CodeLifetime ln = new CodeLifetime();
+        ln.meetingStarted("5555");
+        ln.meetingEnded("5555", T0);
+        ok(!ln.due(false, true, T0 + M + 1000), "people in the line: no renewal after the meeting");
+        ok(ln.due(false, false, T0 + M + 1000), "the line is empty or expired: renewed now");
+        ok(ln.conflict(false), "another TV has the code, nothing live: renew now, even with a line (it is told 'new-meeting')");
+        ok(!ln.conflict(true), "during a meeting: pending");
+        ok(!ln.due(true, true, T0), "never during a live meeting");
+        ok(ln.due(false, true, T0) && "taken".equals(ln.reason()), "right after it, even with a line");
+
         System.out.println("CodeLifetimeTest: " + pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
     }

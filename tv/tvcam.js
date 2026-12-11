@@ -10,7 +10,7 @@
 // The TV camera turns on only when somebody asks for it (the button here, or a meeting choosing it) and off
 // again when the last meeting lets it go, sharing stops or the tab closes.
 
-import { tuneCameraSender } from './cast.js?v=17';
+import { tuneCameraSender } from './cast.js?v=18';
 
 export const EXT_FLAG = 'otvCameraExt';       // <html data-otv-camera-ext="1">, set by the extension
 export const MAX_USERS = 4;                   // meeting tabs that may use the camera at once

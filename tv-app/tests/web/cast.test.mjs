@@ -143,7 +143,8 @@ test('a 4-digit code: one click shares with TV-only sound; the TV plays a steady
     const n = mqttTo(E.tvC).length;
     assert.ok(n >= 4 && n <= 20, 'MQTT messages: ' + n);
     assert.equal(E.tvC.received('cast').length, 1);
-    assert.deepEqual(E.tvC.vias, ['mqtt'], 'the TV got the command over MQTT');
+    assert.deepEqual(E.tvC.vias, ['mqtt', 'mqtt'], 'the TV got the line join (an older TV: not available) and the command over MQTT');
+    assert.equal(E.tvC.received('queue').length, 1, 'the line join first (Office TV 4.9+)');
     assert.equal(E.tvC.received('ping').length, 0, 'no ping');
     const cmd = E.tvC.received('cast')[0];
     assert.equal(cmd.args.action, 'start');
@@ -493,7 +494,7 @@ test('MQTT blocked on the network: a 4-digit code shares over ntfy alone, with f
     await receiverPlaying(receiver);
     assert.match(await label(sender), /^Sharing to Board Room/);
     assert.equal(mqttTo(E.tvC).length, 0);
-    assert.deepEqual(E.tvC.vias, ['ntfy']);
+    assert.deepEqual(E.tvC.vias, ['ntfy', 'ntfy'], 'the line join, then the cast start');
     const kinds = (await postedTo(E.tvC)).map(m => m.dir + ':' + (m.cmd || m.cast));
     console.log('# relay messages (ntfy only): ' + kinds.join(' '));
     // Command, offer, the page's one ntfy 'ready' (and the offer once more for it), answer; offers may take 2 parts.

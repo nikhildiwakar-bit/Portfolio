@@ -4,8 +4,8 @@
 // meeting, so the QR code changes with it) and a browser that can capture its screen, the phone shares
 // straight from this page, like a laptop (no app): the same steady frame rate, and a shared tab's sound plays
 // on the TV only. Otherwise the page hands the details to the Office TV app.
-import { normalizeCode, TvLink } from './otv.js';
-import { CastSender, captureScreen, senderSupport } from './cast.js';
+import { normalizeCode, TvLink } from './otv.js?v=5';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=18';
 
 const APP_PACKAGE = 'com.nikhil.officetv';
 const $ = id => document.getElementById(id);

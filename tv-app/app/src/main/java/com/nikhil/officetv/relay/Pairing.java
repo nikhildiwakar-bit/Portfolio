@@ -15,6 +15,11 @@ public final class Pairing {
     public static final int LENGTH = 10;
     /** Office TV 3.6+: a 4-digit code, new every time the app opens (PROTOCOL.md section 1). */
     public static final int SHORT_LENGTH = 4;
+    /**
+     * Office TV 4.9+ line mode: a personal code, the TV code plus a 2-digit suffix that is unique on that TV ("4821-37").
+     * Same topic as its TV code; its own key (v3).
+     */
+    public static final int SLOT_LENGTH = 6;
 
     static final Charset UTF8 = Charset.forName("UTF-8");
     private static final char[] HEX = "0123456789abcdef".toCharArray();
@@ -44,6 +49,27 @@ public final class Pairing {
         return true;
     }
 
+    /** True for a 6-digit personal code (TV code + 2-digit suffix, Office TV 4.9+ line mode). */
+    public static boolean isSlot(String code) {
+        if (code == null || code.length() != SLOT_LENGTH) return false;
+        for (int i = 0; i < SLOT_LENGTH; i++) if (code.charAt(i) < '0' || code.charAt(i) > '9') return false;
+        return true;
+    }
+
+    /** The TV code of a personal code ("482137" -> "4821"); any other valid code itself; null if invalid. */
+    public static String tvCodeOf(String code) {
+        String n = normalize(code);
+        if (n == null) return null;
+        return isSlot(n) ? n.substring(0, SHORT_LENGTH) : n;
+    }
+
+    /** The personal code for a TV code and a 2-digit suffix ("4821" + "37" -> "482137"), or null if invalid. */
+    public static String slotCode(String tvCode, String suffix) {
+        if (!isShort(tvCode) || suffix == null || suffix.length() != 2) return null;
+        String s = tvCode + suffix;
+        return isSlot(s) ? s : null;
+    }
+
     /**
      * Uppercase, drop whitespace and '-', map O->0 and I/L->1. Returns the 4-digit or the 10-char code, or null if
      * invalid.
@@ -62,7 +88,7 @@ public final class Pairing {
             if (b.length() > LENGTH) return null;
         }
         String s = b.toString();
-        if (isShort(s)) return s;
+        if (isShort(s) || isSlot(s)) return s;
         return s.length() == LENGTH ? s : null;
     }
 
@@ -76,22 +102,30 @@ public final class Pairing {
     public static String display(String code) {
         String n = normalize(code);
         if (n == null) return "";
-        return isShort(n) ? n : n.substring(0, 5) + "-" + n.substring(5);
+        if (isShort(n)) return n;
+        if (isSlot(n)) return n.substring(0, SHORT_LENGTH) + "-" + n.substring(SHORT_LENGTH);
+        return n.substring(0, 5) + "-" + n.substring(5);
     }
 
     /**
      * 10-char code: "otv" + first 16 bytes of SHA-256("officetv/topic/v1:" + code) as lowercase hex (35 chars).
      * 4-digit code: "otv2" + first 16 bytes of SHA-256("officetv/topic/v2:" + code) (36 chars).
+     * 6-digit personal code: the topic of its TV code (its first 4 digits), so the TV keeps one connection.
      */
     public static String topic(String code) {
         String c = canonical(code);
+        if (isSlot(c)) c = c.substring(0, SHORT_LENGTH);
         if (isShort(c)) return "otv2" + hex(sha256("officetv/topic/v2:" + c), 16);
         return "otv" + hex(sha256("officetv/topic/v1:" + c), 16);
     }
 
-    /** 32-byte AES-256-GCM key: SHA-256("officetv/key/v1:" + code), or ".../key/v2:" for a 4-digit code. */
+    /**
+     * 32-byte AES-256-GCM key: SHA-256("officetv/key/v1:" + code), ".../key/v2:" for a 4-digit code, ".../key/v3:" + all
+     * 6 digits for a personal code.
+     */
     public static byte[] key(String code) {
         String c = canonical(code);
+        if (isSlot(c)) return sha256("officetv/key/v3:" + c);
         return sha256((isShort(c) ? "officetv/key/v2:" : "officetv/key/v1:") + c);
     }
 

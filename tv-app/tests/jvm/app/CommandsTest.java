@@ -76,6 +76,7 @@ public final class CommandsTest {
         eq("", CastActivity.currentSession(), "no session on screen");
 
         busy(cmd);
+        line(cmd, ctx);
 
         System.out.println("-- receiver URL (must match tv/cast.js receiverUrl)");
         String base = "https://fs-office-tv.up.railway.app/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
@@ -201,5 +202,142 @@ public final class CommandsTest {
         CastActivity.StartDecision late = CastActivity.awaitStartDecision(b, "", 200);
         ok(!late.allowed() && late.detail.contains("opening"), "still live after the wait -> BUSY: " + late);
         CastActivity.cancelExpected(a);
+    }
+
+    // ---------------------------------------------------------------- Office TV 4.9+ line mode
+
+    /** Settings in memory (no SharedPreferences on a plain JVM). */
+    static final class Mem implements QueueManager.Store {
+        boolean line = true, seen;
+        String code = "4821", name = "Room 5", saved = "";
+        int turn = 60;
+
+        public boolean lineMode() { return line; }
+        public void setLineMode(boolean on) { line = on; }
+        public String tvCode() { return code; }
+        public String tvName() { return name; }
+        public int turnS() { return turn; }
+        public void setTurnS(int s) { turn = s; }
+        public String saved() { return saved; }
+        public void save(String json) { saved = json; }
+        public boolean siteSeen() { return seen; }
+        public void setSiteSeen() { seen = true; }
+    }
+
+    private static JSONObject queue(Commands cmd, String action, String ticket, RelayClientOrigin o) throws Exception {
+        return cmd.onCommand("queue", new JSONObject().put("action", action).put("ticket", ticket).put("mqtt", true), o == null ? null : o.o);
+    }
+
+    /** A tiny wrapper so the helper reads well. */
+    static final class RelayClientOrigin {
+        final com.nikhil.officetv.relay.RelayClient.Origin o;
+
+        RelayClientOrigin(int slot, String code) {
+            o = new com.nikhil.officetv.relay.RelayClient.Origin(slot, code, true);
+        }
+    }
+
+    private static void line(Commands cmd, Context ctx) throws Exception {
+        System.out.println("-- line mode: the 'queue' command");
+        Mem mem = new Mem();
+        QueueManager.useStore(mem);
+        String t1 = "ticketaaaaaaaaa1", t2 = "ticketbbbbbbbbb2", t3 = "ticketccccccccc3";
+        JSONObject j1 = queue(cmd, "join", t1, null);
+        JSONObject q1 = j1.optJSONObject("data") == null ? null : j1.getJSONObject("data").optJSONObject("queue");
+        ok(j1.optBoolean("ok") && "It is your turn.".equals(j1.optString("msg")), "join while free: \"" + j1.optString("msg") + "\"");
+        ok(q1 != null && q1.optInt("v") == 1 && "line".equals(q1.optString("mode")) && "called".equals(q1.optString("state"))
+                && q1.optInt("pos") == 1 && q1.optInt("of") == 1 && q1.optString("code").matches("4821[0-9]{2}")
+                && q1.optLong("turnMs") == 60000 && q1.optLong("beatMs") == 30000 && q1.has("left"),
+                "data.queue: v, mode, state called, pos 1 of 1, a personal code, turnMs, beatMs: " + q1);
+        ok(mem.seen, "a website that knows the line contacted this TV (queue_site_seen)");
+        JSONObject j2 = queue(cmd, "join", t2, null);
+        JSONObject q2 = j2.getJSONObject("data").getJSONObject("queue");
+        ok(j2.optBoolean("ok") && "You are number 2 in line for Room 5.".equals(j2.optString("msg")), "second laptop: \"" + j2.optString("msg") + "\"");
+        ok("waiting".equals(q2.optString("state")) && q2.optInt("pos") == 2 && q2.optInt("of") == 2 && !q2.optString("code").equals(q1.optString("code")),
+                "waiting at 2 of 2 with its own code: " + q2);
+        JSONObject taken = queue(cmd, "join", t3, new RelayClientOrigin(0, q2.optString("code")));
+        ok(!taken.optBoolean("ok", true) && QueueManager.CODE_TAKEN.equals(taken.optString("msg"))
+                && taken.getJSONObject("data").getJSONObject("queue").optString("state").equals("refused"),
+                "another laptop on a used personal code: refused (with data.queue): \"" + taken.optString("msg") + "\"");
+        JSONObject beat = queue(cmd, "beat", t2, null);
+        ok(beat.optBoolean("ok") && beat.getJSONObject("data").getJSONObject("queue").optInt("pos") == 2, "beat: ok with the place");
+        JSONObject gone = queue(cmd, "beat", "nobodyinline0000", null);
+        ok(!gone.optBoolean("ok", true) && QueueManager.NOT_IN_LINE.equals(gone.optString("msg")), "beat of an unknown ticket: \"" + gone.optString("msg") + "\"");
+        JSONObject bad = queue(cmd, "join", "BAD TICKET", null);
+        ok(!bad.optBoolean("ok", true) && bad.optString("msg").startsWith("Invalid line ticket"), "invalid ticket refused");
+        String status0 = new JSONObject().toString();
+        JSONObject st = new JSONObject(status0);
+        org.json.JSONArray feats = new org.json.JSONArray().put("cast");
+        Commands.lineStatus(ctx, st, feats);
+        ok(feats.toString().contains("\"queue\"") && "line".equals(st.optString("mode")) && st.optInt("line") == 2,
+                "status: the 'queue' feature, mode line, line 2: " + st + " " + feats);
+
+        System.out.println("-- line mode: cast decisions");
+        JSONObject w = cmd.onCommand("cast", new JSONObject().put("action", "start").put("session", "waitingsession02").put("ticket", t2));
+        ok(!w.optBoolean("ok", true) && w.optString("msg").startsWith("You are number 2 in line for Room 5.")
+                && "waiting".equals(w.getJSONObject("data").getJSONObject("queue").optString("state")),
+                "a waiting ticket's cast start: QUEUED, its place in data.queue: \"" + w.optString("msg") + "\"");
+        eq("", CastActivity.currentSession(), "nothing opened");
+        ok(!CastActivity.liveBlocking(), "nothing expected");
+        JSONObject walk = cmd.onCommand("cast", new JSONObject().put("action", "start").put("session", "olderwebsite0001"));
+        ok(!walk.optBoolean("ok", true) && "Someone is presenting on Room 5. Please wait until the TV is free, then share again.".equals(walk.optString("msg")),
+                "no ticket (older website) while a line exists: \"" + walk.optString("msg") + "\"");
+        eq(CastActivity.StartDecision.Kind.QUEUED, CastActivity.awaitStartDecision("waitingsession02", "", t2, 0).kind, "QUEUED kind");
+        eq(CastActivity.StartDecision.Kind.ALLOW, QueueManager.admit("calledsession001", "", t1).kind, "the called ticket: ALLOW");
+        // A live presenter is still never replaced, even for the called ticket.
+        CastActivity.expect("livemeeting00001", "");
+        CastActivity.StartDecision d = QueueManager.admit("calledsession001", "", t1);
+        ok(d.kind == CastActivity.StartDecision.Kind.BUSY && CastActivity.BUSY_LAPTOP.equals(d.message), "called, but a meeting is live: BUSY");
+        JSONObject stop = cmd.onCommand("cast", new JSONObject().put("action", "stop"));
+        ok(!stop.optBoolean("ok", true) && stop.optString("msg").contains("a meeting is live"), "an empty-session stop does not end a live meeting");
+        ok(CastActivity.liveBlocking(), "still live");
+        JSONObject ownStop = cmd.onCommand("cast", new JSONObject().put("action", "stop").put("session", "livemeeting00001"));
+        ok(ownStop.optBoolean("ok"), "its own session's stop works");
+        CastActivity.cancelExpected("livemeeting00001");
+        JSONObject leave = queue(cmd, "leave", t2, null);
+        ok(leave.optBoolean("ok") && "You left the line.".equals(leave.optString("msg")), "leave");
+        JSONObject leave2 = queue(cmd, "leave", t2, null);
+        ok(leave2.optBoolean("ok") && "You were not in the line.".equals(leave2.optString("msg")), "leave again: ok");
+
+        System.out.println("-- line mode: envelope sizes (largest join ack, pushes)");
+        JSONObject big = new JSONObject();
+        String forty = "Wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww";
+        big.put("name", forty).put("model", "Some Very Long Manufacturer Name Interactive Panel Model X-9000 Pro Max")
+                .put("android", "14").put("appVersion", "4.9").put("flavor", "full")
+                .put("features", new org.json.JSONArray().put("cast").put("phone").put("queue"))
+                .put("phone", true).put("phonePort", 47309).put("phoneConnected", false).put("accessibility", true)
+                .put("needsPermission", false).put("keepAwake", true).put("webview", "131.0.6778.135").put("webviewOk", true)
+                .put("casting", true).put("busy", true).put("tvId", "abcdefghij123456").put("mode", "line").put("line", 10)
+                .put("autoOpen", "blocked-setup-needed").put("homeApp", "com.google.android.apps.tv.launcherx")
+                .put("lastProblem", forty + forty).put("problems7d", 99);
+        JSONObject queueData = q2;
+        JSONObject ack = new JSONObject().put("v", 1).put("dir", "t2c").put("id", "abcdefghijkl").put("re", "abcdefghijkl")
+                .put("ts", 1760000000000L).put("ok", true).put("msg", "You are number 10 in line for " + forty + ".")
+                .put("data", new JSONObject().put("queue", queueData).put("status", big)).put("part", 0).put("parts", 1);
+        int len = com.nikhil.officetv.relay.RelayCrypto.envelopeLength(ack.toString().getBytes("UTF-8").length);
+        ok(len < 3900, "the largest join ack (full status, queue, 40-char names) is " + len + " bytes (< 3900)");
+        for (String body : new String[] {
+            "{\"v\":1,\"dir\":\"t2l\",\"id\":\"abcdefghijkl\",\"ts\":1760000000000,\"ticket\":\"abcdefghijklmnopqrstuvwxyz012345\",\"q\":\"pos\",\"pos\":10,\"of\":11}",
+            "{\"v\":1,\"dir\":\"t2l\",\"id\":\"abcdefghijkl\",\"ts\":1760000000000,\"ticket\":\"abcdefghijklmnopqrstuvwxyz012345\",\"q\":\"turn\",\"ms\":120000}",
+            "{\"v\":1,\"dir\":\"t2l\",\"id\":\"abcdefghijkl\",\"ts\":1760000000000,\"ticket\":\"abcdefghijklmnopqrstuvwxyz012345\",\"q\":\"removed\",\"why\":\"new-meeting\"}"}) {
+            int n = com.nikhil.officetv.relay.RelayCrypto.envelopeLength(body.getBytes("UTF-8").length);
+            ok(n < 3900 && n < 500, "push " + new JSONObject(body).optString("q") + ": " + n + " bytes");
+        }
+
+        System.out.println("-- one laptop at a time: join says whether the TV is free");
+        mem.line = false;
+        QueueManager.useStore(mem);
+        JSONObject s1 = queue(cmd, "join", t3, null);
+        ok(s1.optBoolean("ok") && "single".equals(s1.getJSONObject("data").getJSONObject("queue").optString("mode"))
+                && "called".equals(s1.getJSONObject("data").getJSONObject("queue").optString("state")), "free: your turn");
+        CastActivity.expect("livemeeting00002", "");
+        JSONObject s2 = queue(cmd, "join", t3, null);
+        ok(!s2.optBoolean("ok", true) && CastActivity.BUSY_LAPTOP.equals(s2.optString("msg"))
+                && "busy".equals(s2.getJSONObject("data").getJSONObject("queue").optString("state")), "busy: the TV's busy text");
+        CastActivity.cancelExpected("livemeeting00002");
+        JSONObject st2 = new JSONObject();
+        Commands.lineStatus(ctx, st2, new org.json.JSONArray());
+        ok("single".equals(st2.optString("mode")) && st2.optInt("line") == 0, "status: mode single, line 0");
+        QueueManager.useStore(null);
     }
 }
