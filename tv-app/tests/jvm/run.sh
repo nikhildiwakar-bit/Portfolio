@@ -2,7 +2,7 @@
 # JVM tests for the pure-Java relay package (com.nikhil.officetv.relay). Needs only a JDK (8+ API; 11+ to run)
 # and org.json. Exit 0 only if everything passed.
 #
-#   run.sh                       compile + run VectorsTest, RelayClientTest and (with ANDROID_ALL_JAR) CommandsTest
+#   run.sh                       compile + run VectorsTest, RelayClientTest and (with ANDROID_ALL_JAR) CommandsTest, CrashLogTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
 #   run.sh e2e <relay> <code> [--trust cert.pem]   run the stand-in TV (E2EHarness)
 #   run.sh live [relay]          RelayLiveTest against https://ntfy.sh (exit 2 = no network / 429)
@@ -96,6 +96,7 @@ J
   find "$APPSRC/main/java" "$APPSRC/release/java" "$HERE/app" "$OUT/app/stub" -name '*.java' > "$OUT/app/sources.txt"
   if filtered javac --release 8 -encoding UTF-8 -nowarn -d "$OUT/app/classes" -cp "$ANDROID_ALL_JAR:$ZXING_JAR" @"$OUT/app/sources.txt"; then
     suite "CommandsTest (TV app command contract)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CommandsTest
+    suite "CrashLogTest (Office TV 4.9 diagnostics: breadcrumb, problems, Problem report)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CrashLogTest
   else
     echo "!! FAILED: app sources did not compile for CommandsTest"; FAILED=1
   fi

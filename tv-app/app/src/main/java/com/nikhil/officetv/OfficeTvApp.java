@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 /**
  * App start: installs the crash log, makes a new TV code (a new one every time Office TV starts), warms up the web
@@ -27,6 +28,9 @@ public class OfficeTvApp extends Application {
     public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
+        // Android's exit reasons (11+) and a meeting the last process never finished (all versions), off the main
+        // thread. After such a problem Office TV comes back to the front, where it says so.
+        CrashLog.startupChecks(this, this::afterProblem);
         try {
             RelayManager.opened(this, "start");
         } catch (RuntimeException e) {
@@ -62,15 +66,45 @@ public class OfficeTvApp extends Application {
         });
     }
 
+    /** The last process died during a meeting: Office TV back in front (home screen banner, Problem report). */
+    private void afterProblem() {
+        MainActivity.refreshNow();
+        boolean on = true;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null) on = pm.isInteractive();
+        } catch (RuntimeException ignored) {
+        }
+        if (on) HomeScreen.tvStarted(this, "after a problem");
+    }
+
+    /** Android is short of memory: noted for the Problem report (the web engine is the first thing it would close). */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        CrashLog.trimMemory(this, level);
+    }
+
     /**
      * Loads the web engine once (an empty page, then the view is destroyed), so the first screen share does not
      * wait for it. TVs only: a phone never shows the cast screen.
      */
     private void warmUpWebEngine(Handler main) {
-        if (Device.isPhone(this)) return;
+        if (Device.isPhone(this) || CastActivity.busy()) return;
         final WebView w;
         try {
             w = new WebView(this);
+            // Without a client the default answer to a dead web engine process is "end the app" (Android 8+).
+            w.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                    try {
+                        view.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                    return true;
+                }
+            });
             w.loadUrl("about:blank");
         } catch (Throwable t) {
             // No engine, or it is being updated: the cast screen explains that when it is needed.

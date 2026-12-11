@@ -104,6 +104,28 @@ public final class CommandsTest {
         JSONObject r = Actions.result(true, "x");
         ok(r.optBoolean("ok") && "x".equals(r.optString("msg")) && r.length() == 2, "Actions.result shape {ok,msg}");
 
+        System.out.println("-- status: lastProblem and problems7d (Office TV 4.9, additive)");
+        java.io.File dir = java.nio.file.Files.createTempDirectory("otv-status").toFile();
+        FakeContext fc = new FakeContext(dir);
+        JSONObject st = new JSONObject();
+        Commands.putProblems(st, fc);
+        ok("".equals(st.get("lastProblem")) && Integer.valueOf(0).equals(st.get("problems7d")), "no problems: \"\" and 0 " + st);
+        long now = System.currentTimeMillis();
+        CrashLog.appendProblem(dir, now - 9L * 24 * 3600 * 1000, "crash", "old");
+        CrashLog.appendProblem(dir, now - 60000, "renderer-killed", "Android closed the TV's web engine");
+        st = new JSONObject();
+        Commands.putProblems(st, fc);
+        ok(st.get("lastProblem") instanceof String && st.getString("lastProblem").equals(CrashLog.minute(now - 60000) + " renderer-killed"),
+                "lastProblem = time + kind: " + st.opt("lastProblem"));
+        ok(st.get("problems7d") instanceof Integer && st.getInt("problems7d") == 1, "problems7d counts the last 7 days only");
+        StringBuilder longKind = new StringBuilder();
+        for (int i = 0; i < 300; i++) longKind.append('k');
+        CrashLog.appendProblem(dir, now - 1000, longKind.toString(), "x");
+        st = new JSONObject();
+        Commands.putProblems(st, fc);
+        ok(st.getString("lastProblem").length() <= 160, "lastProblem at most 160 chars");
+        ok(!st.has("code") && st.length() == 2, "only the two new fields (no TV code)");
+
         System.out.println("CommandsTest: " + pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
     }

@@ -67,11 +67,14 @@ public class CastActivity extends Activity {
     private static final long LOAD_TIMEOUT_MS = 45000;
     /** How long a problem message stays up before the TV goes back to the home screen. */
     private static final long MESSAGE_MS = 9000;
+    /** The web engine stopped (Office TV 4.9): longer, so people at the TV can read what to do. */
+    private static final long RENDERER_MESSAGE_MS = 20000;
     /**
-     * Cast screen hidden this long: end the cast, free the resources. Another app on top (Home pressed): 30 s.
+     * Cast screen hidden this long: end the cast, free the resources. Another app on top (Home pressed): 2 min
+     * (Office TV 4.9; was 30 s), so a panel's side menu or input overlay does not end a meeting.
      * The panel's screen off (a power or eco timer): 10 min, so the meeting carries on when it is woken up.
      */
-    private static final long HIDDEN_END_MS = 30000;
+    private static final long HIDDEN_END_MS = 120000;
     private static final long SCREEN_OFF_END_MS = 600000;
 
     // ---------- one receiver at a time: state shared with the relay command thread ----------
@@ -253,6 +256,10 @@ public class CastActivity extends Activity {
     private String failTitle;
     /** The cast screen was hidden because the TV's screen went off (standby), not because of another app. */
     private boolean hiddenScreenOff, hiddenSince;
+    /** The meeting breadcrumb (CrashLog) of this screen. */
+    private long meetingId;
+    /** Why the share of failEndSession ended, when the message alone does not say it ("renderer-killed"). */
+    private String failEnd, failEndSession;
 
     private final Runnable loadTimeout = () -> {
         if (!pageLoaded) {
@@ -291,6 +298,7 @@ public class CastActivity extends Activity {
             current = new WeakReference<>(this);
         }
         immersive();
+        meetingId = CrashLog.meetingStarted(this, "laptop", "webrtc", "");
         load(getIntent());
     }
 
@@ -604,15 +612,33 @@ public class CastActivity extends Activity {
             boolean crashed = Build.VERSION.SDK_INT >= 26 && detail != null && detail.didCrash();
             CrashLog.note(CastActivity.this, "Cast page process ended (" + (crashed ? "crashed" : "killed for memory") + ").");
             if (view == web) {
+                String why = crashed ? "renderer-crashed" : "renderer-killed";
+                Prefs.lastCastEnd(CastActivity.this, why);
+                failEnd = why;
+                failEndSession = session;
+                CrashLog.problem(CastActivity.this, why, (crashed ? "The TV's web engine crashed during a meeting"
+                        : "Android closed the TV's web engine during a meeting (low memory)") + rendererPriority(detail) + ".");
                 web = null;
                 root.removeView(view);
                 destroyQuietly(view);
-                fail("Screen sharing stopped", "The screen sharing view stopped unexpectedly. Please share again from "
-                        + "your laptop.");
+                fail("Screen sharing stopped", "The TV's web engine stopped. Press Share again on the laptop.",
+                        RENDERER_MESSAGE_MS);
             } else {
                 destroyQuietly(view);
             }
             return true;
+        }
+    }
+
+    /** ", renderer priority at exit: important" (Android 8+). */
+    private static String rendererPriority(RenderProcessGoneDetail detail) {
+        if (Build.VERSION.SDK_INT < 26 || detail == null) return "";
+        try {
+            int p = detail.rendererPriorityAtExit();
+            return ", renderer priority at exit: " + (p == WebView.RENDERER_PRIORITY_IMPORTANT ? "important"
+                    : p == WebView.RENDERER_PRIORITY_BOUND ? "bound" : p == WebView.RENDERER_PRIORITY_WAIVED ? "waived" : String.valueOf(p));
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 
@@ -634,20 +660,32 @@ public class CastActivity extends Activity {
     }
 
     private void onCameraRequest(PermissionRequest request) {
-        Uri origin = request.getOrigin();
-        if (!cameraRequestAllowed(request.getResources(), origin == null ? null : origin.toString())) {
-            request.deny();
+        // The engine throws IllegalStateException for a request answered twice or already gone: never the app's end.
+        try {
+            Uri origin = request.getOrigin();
+            if (!cameraRequestAllowed(request.getResources(), origin == null ? null : origin.toString())) {
+                request.deny();
+                return;
+            }
+            if (Build.VERSION.SDK_INT < 23) { // granted at install
+                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                return;
+            }
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                return;
+            }
+        } catch (RuntimeException e) {
+            CrashLog.note(this, "Camera request: " + e);
             return;
         }
-        if (Build.VERSION.SDK_INT < 23) { // granted at install
-            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            return;
+        if (pendingCamera != null) {
+            try {
+                pendingCamera.deny();
+            } catch (RuntimeException e) {
+                CrashLog.note(this, "Camera request (older one): " + e);
+            }
         }
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            return;
-        }
-        if (pendingCamera != null) pendingCamera.deny();
         pendingCamera = request;
         requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
     }
@@ -760,6 +798,10 @@ public class CastActivity extends Activity {
 
     /** Shows a problem on the TV for a few seconds, then goes back to the home screen. */
     private void fail(final String title, final String text) {
+        fail(title, text, MESSAGE_MS);
+    }
+
+    private void fail(final String title, final String text, final long messageMs) {
         ui.post(() -> {
             if (ending || isFinishing()) return;
             ui.removeCallbacks(loadTimeout);
@@ -769,7 +811,7 @@ public class CastActivity extends Activity {
             CrashLog.note(CastActivity.this, "Cast: " + title + ".");
             DebugHooks.event("cast=message session=" + session + " text=" + text);
             ui.removeCallbacks(endAfterMessage);
-            ui.postDelayed(endAfterMessage, MESSAGE_MS);
+            ui.postDelayed(endAfterMessage, messageMs);
         });
     }
 
@@ -796,7 +838,10 @@ public class CastActivity extends Activity {
         if (ending || isFinishing()) return;
         ending = true;
         DebugHooks.event("cast=closed reason=" + reason + " session=" + session);
-        Prefs.lastCastEnd(this, "message".equals(reason) && failTitle != null ? "message: " + failTitle : reason);
+        String endReason = failEnd != null && session.equals(failEndSession) ? failEnd
+                : "message".equals(reason) && failTitle != null ? "message: " + failTitle : reason;
+        Prefs.lastCastEnd(this, endReason);
+        CrashLog.meetingEnded(this, meetingId, endReason);
         ui.removeCallbacks(loadTimeout);
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(endHidden);
@@ -966,6 +1011,7 @@ public class CastActivity extends Activity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        CrashLog.meetingEnded(this, meetingId, ending ? "closed" : "destroyed");
         releaseWeb();
         synchronized (LOCK) {
             if (current.get() == this) {

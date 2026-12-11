@@ -41,8 +41,15 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private TextView overlayTitle, overlayText;
     private PhoneServer.Session session;
     private Surface surface;
-    private Thread decoder;
-    private volatile boolean decoding;
+    /** The running decoder thread; a thread whose loop sees another one here stops (it was replaced). */
+    private volatile Thread decoder;
+    /** The last stopped decoder thread: it may still be releasing its codec (a new one waits for it). */
+    private Thread stoppedDecoder;
+    /** The meeting breadcrumb (CrashLog) of this screen. */
+    private long meetingId;
+    /** stopDecoder on the main thread waits at most this long (Office TV 4.9; was 1.5 s). */
+    private static final long STOP_WAIT_UI_MS = 200;
+    private static final long STOP_WAIT_MS = 1500;
     private boolean ending, visible;
     private int videoW, videoH;
 
@@ -67,6 +74,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         });
         setContentView(root);
         immersive();
+        meetingId = CrashLog.meetingStarted(this, "phone", "native", "");
         attach();
     }
 
@@ -138,6 +146,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
 
     @Override
     protected void onDestroy() {
+        CrashLog.meetingEnded(this, meetingId, "phone-closed");
         stopDecoder();
         PhoneServer.Session s = session;
         if (s != null && !s.ended) s.end("Mirroring ended on the TV.", false);
@@ -166,6 +175,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private void end(boolean goHome) {
         if (ending) return;
         ending = true;
+        CrashLog.meetingEnded(this, meetingId, goHome ? "phone-ended" : "phone-hidden");
         stopDecoder();
         DebugHooks.event("phone=screen closed");
         if (goHome && visible) {
@@ -230,20 +240,34 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         if (decoder != null || surface == null || session == null || ending) return;
         final PhoneServer.Session s = session;
         final Surface out = surface;
-        decoding = true;
-        decoder = new Thread(() -> decodeLoop(s, out), "otv-phone-decode");
-        decoder.setPriority(Thread.MAX_PRIORITY);
-        decoder.start();
+        final Thread prev = stoppedDecoder;
+        Thread t = new Thread(() -> {
+            // Never two decoders at once: the stopped one releases its codec first (at most 3 s).
+            if (prev != null && prev != Thread.currentThread()) {
+                try {
+                    prev.join(3000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (prev.isAlive()) CrashLog.note(this, "Phone decoder: the previous one did not stop in time.");
+            }
+            decodeLoop(s, out);
+        }, "otv-phone-decode");
+        t.setPriority(Thread.MAX_PRIORITY);
+        decoder = t;
+        t.start();
     }
 
     private void stopDecoder() {
-        decoding = false;
         Thread t = decoder;
         decoder = null;
         if (t != null) {
+            stoppedDecoder = t;
             t.interrupt();
+            // The decoder releases its own codec; on the main thread only a short wait (the picture must not freeze).
+            boolean onMain = Looper.myLooper() == Looper.getMainLooper();
             try {
-                t.join(1500);
+                t.join(onMain ? STOP_WAIT_UI_MS : STOP_WAIT_MS);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
@@ -259,7 +283,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         long lastLog = 0;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         try {
-            while (decoding && !s.ended) {
+            while (decoder == Thread.currentThread() && !s.ended) {
                 MirrorProtocol.Config c = s.config();
                 if (c == null) {
                     s.poll(50);
@@ -284,6 +308,12 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                         current = c;
                         needKey = true;
                         s.requestKeyFrame();
+                        String name = "";
+                        try {
+                            name = codec.getName();
+                        } catch (RuntimeException ignored) {
+                        }
+                        CrashLog.meetingPath("phone", "native", c.width + "x" + c.height + " " + name);
                     }
                 }
                 MirrorProtocol.Frame f = s.poll(10);
