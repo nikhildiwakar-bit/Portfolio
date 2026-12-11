@@ -463,6 +463,10 @@ if [ "$EXPECT_OPEN" = 1 ] && [ "$WEBVIEW_OK" = true ]; then
         else
             warn "could not kill the app process during a share (run-as); diagnostics not checked"
         fi
+        # Whatever happened above, end that share: a share left hidden would keep the TV busy (2 min) and make
+        # the power checks below skip bringing Office TV to the front, as they should during a meeting.
+        api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"stop\",\"session\":\"$K1\"}}" cast-stop-kill
+        wait_until 15 eval '! resumed_is_cast' || warn "the kill test's share screen is still in front"
     else
         warn "share for the kill test did not open: ok=$CMD_OK \"$CMD_MSG\""
     fi
@@ -628,8 +632,9 @@ boot_broadcast
 expect_front "power-on broadcast (QUICKBOOT_POWERON), launcher on top" 15
 if auto_result "$m" 20; then
     case $AUTO_LINE in
-        *"why=boot result=$AUTO_WANT"*) pass "power-on: checked result logged: '$AUTO_LINE'" ;;
-        *) fail "power-on: expected why=boot result=$AUTO_WANT, logged '$AUTO_LINE'" ;;
+        # The boot trigger, or the launcher watcher answering the launcher that took the screen at power-on first.
+        *"why=boot result=$AUTO_WANT"*|*"why=launcher shown result=$AUTO_WANT"*) pass "power-on: checked result logged: '$AUTO_LINE'" ;;
+        *) fail "power-on: expected why=boot (or launcher shown) result=$AUTO_WANT, logged '$AUTO_LINE'" ;;
     esac
 else
     fail "power-on: no 'home=auto-open why=boot result=' line within 20 s"
