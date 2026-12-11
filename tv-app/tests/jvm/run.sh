@@ -2,7 +2,8 @@
 # JVM tests for the pure-Java relay package (com.nikhil.officetv.relay). Needs only a JDK (8+ API; 11+ to run)
 # and org.json. Exit 0 only if everything passed.
 #
-#   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest and
+#   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest,
+#                                LineModelTest (line mode, pure Java with a fake clock) and
 #                                (with ANDROID_ALL_JAR) CommandsTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
 #   run.sh e2e <relay> <code> [--trust cert.pem]   run the stand-in TV (E2EHarness)
@@ -19,6 +20,7 @@ ORGJSON_JAR=${ORGJSON_JAR:-/tmp/claude-0/json-20240303.jar}
 ANDROID_ALL_JAR=${ANDROID_ALL_JAR:-/tmp/claude-0/android-all-13-robolectric-9030017.jar}
 RELAY_SRC="$APP/app/src/main/java/com/nikhil/officetv/relay"
 MIRROR_SRC="$APP/app/src/main/java/com/nikhil/officetv/mirror"
+LINE_SRC="$APP/app/src/main/java/com/nikhil/officetv/line"
 ZXING_JAR=${ZXING_JAR:-/tmp/claude-0/core-3.3.0.jar}
 VECTORS=${VECTORS:-$APP/tests/vectors.json}
 [ -f "$ORGJSON_JAR" ] || { echo "org.json jar not found: $ORGJSON_JAR (set ORGJSON_JAR)"; exit 1; }
@@ -33,10 +35,10 @@ filtered() {
 }
 
 # Relay and mirror code must build for Android (Java 8 language level, no android.* imports).
-if grep -n '^import android\.' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java; then echo "relay/mirror packages must not import android.*"; exit 1; fi
+if grep -n '^import android\.' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java "$LINE_SRC"/*.java; then echo "relay/mirror/line packages must not import android.*"; exit 1; fi
 # APIs missing on Android API 21 (compile-check.sh builds against the API 33 jar, so it cannot catch these).
-if grep -nE 'java\.util\.Base64|String\.join|getOrDefault|putIfAbsent|computeIfAbsent|\.forEach\(|\.stream\(|java\.util\.function|Optional<|java\.time|requireNonNullElse|\.removeIf\(|List\.of\(|Map\.of\(|Set\.of\(|\.readAllBytes\(|\.isBlank\(|\.repeat\(|Math\.(floorMod|floorDiv|addExact|multiplyExact|toIntExact)|Long\.hashCode|Integer\.toUnsignedString|\.chars\(\)' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java; then
-  echo "API newer than Android 21 used in the relay or mirror package"; exit 1
+if grep -nE 'java\.util\.Base64|String\.join|getOrDefault|putIfAbsent|computeIfAbsent|\.forEach\(|\.stream\(|java\.util\.function|Optional<|java\.time|requireNonNullElse|\.removeIf\(|List\.of\(|Map\.of\(|Set\.of\(|\.readAllBytes\(|\.isBlank\(|\.repeat\(|Math\.(floorMod|floorDiv|addExact|multiplyExact|toIntExact)|Long\.hashCode|Integer\.toUnsignedString|\.chars\(\)' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java "$LINE_SRC"/*.java; then
+  echo "API newer than Android 21 used in the relay, mirror or line package"; exit 1
 fi
 # Office TV 4.9: the TV code is not renewed when the app starts or opens, on Home or screen-on; only the "New TV code"
 # button (MainActivity) and RelayManager itself (another TV has it, 2 minutes after a meeting) make a new one.
@@ -47,10 +49,14 @@ fi
 mkdir -p "$OUT/classes"
 filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d "$OUT/classes" -cp "$ORGJSON_JAR" \
   "$RELAY_SRC"/*.java || { echo "relay package did not compile"; exit 1; }
+filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d "$OUT/classes" -cp "$ORGJSON_JAR" \
+  "$LINE_SRC"/*.java || { echo "line package did not compile"; exit 1; }
 filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d "$OUT/classes" \
   "$MIRROR_SRC"/*.java || { echo "mirror package did not compile"; exit 1; }
 filtered javac -encoding UTF-8 -nowarn -d "$OUT/classes" -cp "$OUT/classes" "$HERE"/mirror/*.java \
   || { echo "mirror tests did not compile"; exit 1; }
+filtered javac -encoding UTF-8 -nowarn -d "$OUT/classes" -cp "$OUT/classes:$ORGJSON_JAR" "$HERE"/line/*.java \
+  || { echo "line tests did not compile"; exit 1; }
 filtered javac -encoding UTF-8 -nowarn -d "$OUT/classes" -cp "$OUT/classes:$ORGJSON_JAR" "$HERE"/*.java \
   || { echo "tests did not compile"; exit 1; }
 CP="$OUT/classes:$ORGJSON_JAR"
@@ -75,9 +81,11 @@ suite "RelayClientTest" -cp "$CP" $PKG.RelayClientTest
 suite "ProbeTest (two TVs on one code: the code check and passive detection)" -cp "$CP" $PKG.ProbeTest
 suite "MqttTest (WebSocket + MQTT client against a fake broker)" -cp "$CP" $PKG.MqttTest
 suite "MirrorProtocolTest (phone mirroring handshake and framing)" -cp "$OUT/classes" com.nikhil.officetv.mirror.MirrorProtocolTest
+suite "LineModelTest (many laptops in a line, fake clock)" -cp "$CP" com.nikhil.officetv.line.LineModelTest
 if [ -f "$ANDROID_ALL_JAR" ]; then
   suite "VectorsTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" $PKG.VectorsTest "$VECTORS"
   suite "RelayClientTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" $PKG.RelayClientTest
+  suite "LineModelTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" com.nikhil.officetv.line.LineModelTest
   # The app's command contract: app sources (main + release) compiled against android-all with stub R/BuildConfig.
   APPSRC="$APP/app/src"
   STUB="$OUT/app/stub/com/nikhil/officetv"

@@ -2,7 +2,7 @@
 // Signaling (SDP offer/answer, with every ICE candidate inside) travels over the same encrypted relay
 // topic as commands, in c2r (controller -> receiver) and r2c (receiver -> controller) messages that the
 // TV app ignores. Media goes directly between the browsers; the relay never sees it.
-import { MAX_ENVELOPE_BYTES, DEFAULT_RELAY, Relay, deriveKey, deriveTopic, isShortCode, newId, normalizeCode, normalizeRelay, open, seal } from './otv.js?v=4';
+import { MAX_ENVELOPE_BYTES, DEFAULT_RELAY, Relay, deriveKey, deriveTopic, isDigitCode, newId, normalizeCode, normalizeRelay, open, seal } from './otv.js?v=4';
 import {
     RX_STALE_MS, STATS_MS, connectionRows, connectionVerdict, hardwareProbe, parseReceiverStats, parseSenderStats, readReceiverMessage,
     receiverStatsMessage, selectedPair,
@@ -141,7 +141,7 @@ function relayProblem(e) {
 }
 
 /** The TV ended the session because this laptop is on another network (4-digit codes, receiver LAN check). */
-export const TV_REASONS = ['screen-off', 'other-app', 'back', 'tv-error', 'replaced', 'disconnected', 'timeout', 'conflict'];
+export const TV_REASONS = ['screen-off', 'other-app', 'back', 'tv-error', 'replaced', 'disconnected', 'timeout', 'conflict', 'turn-ended'];
 /**
  * Office TV 4.9+ receiver, 4-digit codes: after the connection is up, nothing of the laptop is shown for this long, so
  * a second TV with the same code (its 'ready' or answer for this session) is noticed before anything appears.
@@ -648,7 +648,7 @@ export class CastChannel {
         this.out = out;
         this.in = out === 'c2r' ? 'r2c' : 'c2r';
         this.since = since;
-        this.short = isShortCode(this.code);
+        this.short = isDigitCode(this.code); // 4-digit TV codes and 6-digit personal codes (4.9+)
         this.announce = !!announce && this.short && out === 'r2c';
         this.onsignal = null;
         this.onready = null;
@@ -1101,7 +1101,8 @@ export class CastSender {
         this._encoderHw = hardwareProbe(this._w.navigator && this._w.navigator.mediaCapabilities, 'encoding');
         this._tvStarted = false;
         this._waiter = null;
-        this.short = false;      // a 4-digit code: MQTT signaling, offer before the ack (see above)
+        this.short = false;      // a 4- or 6-digit code: MQTT signaling, offer before the ack (see above)
+        this.ticket = '';        // Office TV 4.9+ line mode: the ticket of 'queue join' (start(stream, {ticket}))
         this.answered = false;   // the receiver's answer arrived
         this.steady = null;      // steadyTrack() wrapper of the video track, or null (original track sent)
         this.oncamera = oncamera || null;
@@ -1127,9 +1128,14 @@ export class CastSender {
         this._emit(s, detail);
     }
 
-    /** Starts sharing `stream` (from captureScreen(), called inside the click handler). */
-    async start(stream) {
+    /**
+     * Starts sharing `stream` (from captureScreen(), called inside the click handler). opts.ticket (Office TV 4.9+ line
+     * mode): the laptop's ticket from 'queue join', sent with 'cast start' so the TV knows whose turn it is.
+     */
+    async start(stream, opts) {
         if (this.state !== 'idle') return;
+        const t = opts && typeof opts.ticket === 'string' ? opts.ticket : '';
+        this.ticket = /^[a-z0-9]{12,32}$/.test(t) ? t : '';
         this.stream = stream;
         this.state = 'starting';
         this._emit('starting');
@@ -1152,7 +1158,7 @@ export class CastSender {
         this._log = log;
         const iceP = loadIceServers({ url: this._iceUrl, fetch: this._fetchIce });
         this.session = newId(16);
-        this.short = isShortCode(this.link.code);
+        this.short = isDigitCode(this.link.code);
         const ch = new CastChannel({ link: this.link, session: this.session, out: 'c2r' });
         this.channel = ch;
         ch.onsignal = (cast, data) => this._onSignal(cast, data);
@@ -1160,7 +1166,9 @@ export class CastSender {
         // Everything at once: the TV opens its receiver (it gets 'cast start' first), this page connects to
         // the relay and the browser gathers its network addresses.
         const session = this.session;
-        const ack = this.link.send('cast', { action: 'start', session }, { timeoutMs: this._ackTimeoutMs }).then(a => {
+        const startArgs = { action: 'start', session };
+        if (this.ticket) startArgs.ticket = this.ticket;
+        const ack = this.link.send('cast', startArgs, { timeoutMs: this._ackTimeoutMs }).then(a => {
             log('tv-ack', a && a.ok ? 'ok' : 'refused');
             if (a.ok) {
                 this._tvStarted = true;
@@ -1921,7 +1929,7 @@ export class CastReceiver {
         // The TV's LAN address (receiver URL ip=): added to the answer next to the hidden .local candidates, and
         // for 4-digit codes only a laptop on this network may share (sameNetworkAddress, checked once connected).
         this.ip = validLanIp(ip);
-        this.lanOnly = isShortCode(normalizeCode(String(code || '')) || '');
+        this.lanOnly = isDigitCode(normalizeCode(String(code || '')) || ''); // 4- and 6-digit codes: the network check
         this.lanChecked = false;
         this.remoteAddress = '';
         this._media = null; // [stream, track] waiting for the network check before it is shown

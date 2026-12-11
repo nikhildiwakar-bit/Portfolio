@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * command, including the ones older apps had, gets ok=false with {@link #NOT_AVAILABLE}. Also told by the relay
  * client when another TV answers on this code ({@link #onConflict}).
  */
-final class Commands implements RelayClient.Handler {
+final class Commands implements RelayClient.SlotHandler {
     static final String NOT_AVAILABLE = "This feature is not available on this TV app version.";
     static final String NEEDS_SETUP = "The TV needs a one-time setup before it can show your screen: on the TV, "
             + "open Office TV and follow “Allow Office TV to open automatically”.";
@@ -41,11 +41,21 @@ final class Commands implements RelayClient.Handler {
 
     @Override
     public JSONObject onCommand(String cmd, JSONObject args) {
+        return onCommand(cmd, args, null);
+    }
+
+    /**
+     * from: the code whose key opened the command (Office TV 4.9+ line mode: the TV code or a personal code) and its
+     * transport; null = the TV code (the debug test API).
+     */
+    @Override
+    public JSONObject onCommand(String cmd, JSONObject args, RelayClient.Origin from) {
         if (args == null) args = new JSONObject();
         try {
             switch (cmd == null ? "" : cmd) {
                 case "ping": return withData(Actions.result(true, "The TV is online."), status(ctx));
-                case "cast": return cast(args);
+                case "cast": return cast(args, from);
+                case "queue": return QueueManager.command(ctx, args, from);
                 default: return Actions.result(false, NOT_AVAILABLE);
             }
         } catch (Throwable e) {
@@ -71,9 +81,14 @@ final class Commands implements RelayClient.Handler {
      * Share my screen (PROTOCOL.md section 8): opens or closes the full-screen WebRTC receiver. Office TV 4.9+: a live
      * meeting is never replaced; CastActivity.startDecision says whether a start may open now.
      */
-    private JSONObject cast(JSONObject args) throws JSONException {
+    private JSONObject cast(JSONObject args, RelayClient.Origin from) throws JSONException {
         String session = args.optString("session", "");
         if ("stop".equals(args.optString("action"))) {
+            // 4.9+: "stop whatever is shown" (no session) does not end a live meeting; a laptop stops its own session.
+            if (session.isEmpty() && CastActivity.liveBlocking()) {
+                return Actions.result(false, "Screen sharing was not stopped: a meeting is live on the TV. Stop it on "
+                        + "the laptop that shares, or press Back on the TV remote.");
+            }
             boolean was = CastActivity.stop(session);
             return Actions.result(true, was ? "Screen sharing stopped on the TV." : "Screen sharing was not running on the TV.");
         }
@@ -82,21 +97,36 @@ final class Commands implements RelayClient.Handler {
         }
         // Newer websites send a random id per browser: the same browser may replace its own share.
         String owner = CastActivity.cleanOwner(args.optString("owner", ""));
-        // The one decision (a meeting on screen that is still live, or a phone, keeps the TV), after waiting a moment
-        // for the share on screen to end: "Share again with sound" says bye, then starts again ~300 ms later.
-        CastActivity.StartDecision d = CastActivity.awaitStartDecision(session, owner, CastActivity.END_WAIT_MS);
+        // Line mode (4.9+): the laptop's ticket from "queue join" ("" from older websites).
+        String ticket = args.optString("ticket", "");
+        if (!QueueManager.validTicket(ticket)) ticket = "";
+        // The one decision (a meeting on screen that is still live, or a phone, keeps the TV; in line mode also the
+        // line's order), after waiting a moment for the share on screen to end: "Share again with sound" says bye,
+        // then starts again ~300 ms later.
+        CastActivity.StartDecision d = CastActivity.awaitStartDecision(session, owner, ticket, CastActivity.END_WAIT_MS);
         switch (d.kind) {
+            case QUEUED:
+                return queued(d);
             case BUSY:
                 return refused(session, d);
             case ALLOW:
             default:
                 break;
         }
+        JSONObject r = open(session, owner, ticket, from);
+        if (!r.optBoolean("ok", false)) QueueManager.startFailed(session);
+        return r;
+    }
+
+    /** Opens the receiver for an admitted "cast start" (the line knows this person presents now). */
+    private JSONObject open(String session, String owner, String ticket, RelayClient.Origin from) throws JSONException {
+        QueueManager.started(session, ticket);
         // An engine that is known to be too old still gets the cast screen, which explains it on the TV too.
         String engine = WebViewInfo.problem(ctx);
-        String url = CastActivity.receiverUrl(session, code != null ? code : Prefs.pairCode(ctx), Prefs.relayUrl(ctx),
-                Qr.lanAddress());
-        Intent i = CastActivity.intent(ctx, url, session, owner);
+        // A personal code (line mode): the receiver listens with that laptop's key, so only that laptop can signal it.
+        String receiverCode = from != null && from.personal() ? from.code : code != null ? code : Prefs.pairCode(ctx);
+        String url = CastActivity.receiverUrl(session, receiverCode, Prefs.relayUrl(ctx), Qr.lanAddress());
+        Intent i = CastActivity.intent(ctx, url, session, owner, ticket);
         CastActivity.expect(session, owner);
         Actions.wake(ctx);
         try {
@@ -142,8 +172,19 @@ final class Commands implements RelayClient.Handler {
         return st == null ? r : withData(r, st);
     }
 
+    /** Line mode: this laptop waits in the line (ok:false with its place in data.queue); nothing is opened. */
+    private JSONObject queued(CastActivity.StartDecision d) throws JSONException {
+        JSONObject r = Actions.result(false, d.message);
+        JSONObject data = new JSONObject();
+        if (d.queue != null) data.put("queue", d.queue);
+        JSONObject st = statusOrNull(ctx);
+        if (st != null) data.put("status", st);
+        r.put("data", data);
+        return r;
+    }
+
     /** The status object, or null if it cannot be built (it only adds detail to a refusal). */
-    private static JSONObject statusOrNull(Context c) {
+    static JSONObject statusOrNull(Context c) {
         try {
             return status(c);
         } catch (Throwable t) {
@@ -176,7 +217,16 @@ final class Commands implements RelayClient.Handler {
         // permanent id (never renewed): two TVs answering one code differ in it. Older websites ignore both.
         o.put("busy", CastActivity.liveBlocking() || PhoneServer.current() != null);
         o.put("tvId", Prefs.tvId(c));
+        lineStatus(c, o, features);
         return o;
+    }
+
+    /** 4.9+ line mode: "queue" (the TV knows the "queue" command), the mode and how many laptops are in the line. */
+    static void lineStatus(Context c, JSONObject o, org.json.JSONArray features) throws JSONException {
+        features.put("queue");
+        boolean line = QueueManager.lineMode(c);
+        o.put("mode", line ? "line" : "single");
+        o.put("line", line ? QueueManager.lineCount() : 0);
     }
 
     private static JSONObject withData(JSONObject result, JSONObject data) throws JSONException {

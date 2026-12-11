@@ -250,4 +250,45 @@ final class Prefs {
         if (mode == null) p(c).edit().remove("device_mode").apply();
         else p(c).edit().putString("device_mode", mode).apply();
     }
+
+    // ---------- "Many laptops" line mode (Office TV 4.9+, QueueManager) ----------
+
+    /** True in "Many laptops (line of up to 10)" mode; false (default) for "One laptop at a time". */
+    static boolean lineMode(Context c) {
+        return "line".equals(p(c).getString("share_mode", "single"));
+    }
+
+    static void setLineMode(Context c, boolean line) {
+        p(c).edit().putString("share_mode", line ? "line" : "single").apply();
+    }
+
+    /** The called person's turn window in seconds: 30, 60 (default) or 120. */
+    static int turnWindowS(Context c) {
+        int v = p(c).getInt("turn_window_s", 60);
+        return v == 30 || v == 120 ? v : 60;
+    }
+
+    static void setTurnWindowS(Context c, int s) {
+        p(c).edit().putInt("turn_window_s", s == 30 || s == 120 ? s : 60).apply();
+    }
+
+    /** The saved line (LineModel.toJson), "" if none. */
+    static String queueState(Context c) {
+        String v = p(c).getString("queue_state", "");
+        return v == null ? "" : v;
+    }
+
+    /** Written with commit() (call it off the main thread): it must survive a crash or power cut right after. */
+    static void saveQueueState(Context c, String json) {
+        p(c).edit().putString("queue_state", json == null ? "" : json).commit();
+    }
+
+    /** True once a website that knows the line ("queue" command) has contacted this TV: personal codes work. */
+    static boolean queueSiteSeen(Context c) {
+        return p(c).getBoolean("queue_site_seen", false);
+    }
+
+    static void setQueueSiteSeen(Context c, boolean seen) {
+        p(c).edit().putBoolean("queue_site_seen", seen).apply();
+    }
 }

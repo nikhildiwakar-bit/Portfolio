@@ -52,8 +52,18 @@ final class CodeLifetime {
      * time has come (a plan further away than {@link #AFTER_MEETING_MS} means the clock jumped: due now).
      */
     boolean due(boolean live, long now) {
+        return due(live, false, now);
+    }
+
+    /**
+     * lineHolds (line mode, Office TV 4.9+): laptops are waiting in the line, or it can still be restored. The
+     * after-meeting renewal waits until the line is empty or has expired (the personal codes depend on the TV code). A
+     * conflict still renews (after the live meeting): the line is then told "new meeting" and cleared.
+     */
+    boolean due(boolean live, boolean lineHolds, long now) {
         if (live) return false;
         if (conflict) return true;
+        if (lineHolds) return false;
         return renewAt != 0 && (now >= renewAt || renewAt - now > AFTER_MEETING_MS);
     }
 

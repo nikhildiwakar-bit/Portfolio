@@ -35,6 +35,7 @@ const END_TEXT = {
     network: 'Screen sharing works only from a laptop on the same network as this TV.',
     denied: 'The guest laptop was not allowed to share.',
     conflict: 'Another TV has the same code, so nothing was shown here.',
+    'turn-ended': 'This turn ended. The next laptop in the line is called.',
 };
 const END_SUB = {
     network: 'Connect the laptop to the same Wi-Fi as this TV, then share again.',

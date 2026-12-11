@@ -6,6 +6,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+const join_ = join;
 import {
     CODE_A, CODE_B, CODE_OLD, HINGLISH, NTFY_ONLY, RECORD_DISPLAY, REPO, SHOTS, acquire, assertLayout, oldSavedTvs, open, pageText,
     release, reset, sleep, text, timeouts, until,
@@ -46,12 +47,12 @@ test('home: one clean card; bad codes are explained without opening the picker o
 
     await page.fill('#code', '48');
     await page.press('#code', 'Enter');
-    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits. This one has 2.');
+    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has 2.');
     await page.fill('#code', '48213');
     await page.press('#code', 'Enter');
-    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits. This one has 5.');
+    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has 5.');
     await page.fill('#code', '48213456789');
-    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits. This one has 11.', 'explained while typing');
+    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has 11.', 'explained while typing');
     await page.fill('#code', '7K3M9-QX2TU');
     assert.match(await text(page, '#codeErr'), /never contain the letter U/, 'explained while typing');
     await page.fill('#code', '48#1');
@@ -269,4 +270,107 @@ test('layout: 1920 dark, 1440 light, 1366 dark (connecting), 390 and 360; no ove
     await assertLayout(page, '360 dark no answer');
     await page.screenshot({ path: join(SHOTS, 'no-answer-360-dark.png'), fullPage: true });
     await page.done();
+});
+
+// ---------- Office TV 4.9+ "Many laptops": personal codes and the waiting panel ----------
+
+/** Records notifications (allowed) instead of showing them. */
+const RECORD_NOTES = () => {
+    window.__notes = [];
+    function N(title, opts) { window.__notes.push({ title, body: opts && opts.body }); this.close = () => {}; }
+    N.permission = 'granted';
+    N.requestPermission = () => Promise.resolve('granted');
+    window.Notification = N;
+};
+
+/** tvA in line mode with someone presenting (an older website on the TV code), pushes over the page's transport. */
+function lineTv() {
+    const tv = E.tvA;
+    tv.enableLine({ mode: 'line' });
+    tv.pushVia = E.broker ? 'mqtt' : 'ntfy';
+    tv.line.walkIn = 'olderwebsite0001';
+    return tv;
+}
+
+test('line mode: a 6-digit personal code (4821-17) waits in line, names itself, and shares at once on its turn', { timeout: 90000 }, async () => {
+    const tv = lineTv();
+    const page = await open({ init: [RECORD_DISPLAY, RECORD_NOTES, timeouts({ waitMqttMs: 1500 })] });
+    await page.goto(E.web.url + '/tv/');
+    const code = tv.personalCodes[1];
+    await page.fill('#code', '');
+    await page.type('#code', code);
+    assert.equal(await page.inputValue('#code'), code.slice(0, 4) + '-' + code.slice(4), 'shown as 4821-17');
+    assert.ok(await page.isHidden('#codeErr'), 'a 6-digit code is accepted');
+    await page.click('#shareBtn');
+    assert.equal(await gdmCalls(page), 1, 'the join click picks the screen (user gesture)');
+    await page.waitForSelector('#queuePanel', { state: 'visible', timeout: 15000 });
+    assert.equal(await text(page, '#queueTitle'), 'You are number 2 in line for Conference Room');
+    assert.equal(await text(page, '#queueCode'), 'Your personal code: ' + code.slice(0, 4) + '-' + code.slice(4));
+    assert.equal(await text(page, '#queueChip'), 'In line');
+    assert.ok(await page.isHidden('#shareNowBtn'));
+    const join = tv.received('queue')[0];
+    assert.equal(join.args.action, 'join');
+    assert.equal(join.viaCode, code, 'sealed with the personal code\'s key');
+    assert.equal(tv.received('cast').length, 0, 'no share (no WebRTC) while waiting');
+    await assertLayout(page, 'waiting in line');
+    await page.screenshot({ path: join_(SHOTS, 'line-waiting-1366.png') });
+    // The optional name.
+    await page.fill('#lineName', 'Ravi');
+    await page.press('#lineName', 'Enter');
+    await until(() => tv.line.entries[0] && tv.line.entries[0].name === 'Ravi', 8000, 'the TV got the name');
+    // A position push (someone moved the line on the TV).
+    await tv.push(tv.line.entries[0], { q: 'pos', pos: 3, of: 4 });
+    await until(async () => await text(page, '#queueTitle') === 'You are number 3 in line for Conference Room', 8000, 'position updated');
+    // Its turn: the screen picked at the join is shared at once, with the ticket.
+    tv.line.walkIn = '';
+    tv.advance();
+    await until(() => tv.received('cast').length === 1, 10000, 'cast start');
+    const cast = tv.received('cast')[0];
+    assert.equal(cast.args.ticket, join.args.ticket, 'cast start carries the ticket');
+    assert.equal(cast.viaCode, code);
+    assert.equal(await gdmCalls(page), 1, 'no second picker');
+    await page.waitForSelector('#livePanel', { state: 'visible', timeout: 10000 });
+    await page.click('#stopBtn');
+    await page.waitForSelector('#homeCard', { state: 'visible' });
+    assert.equal(await page.inputValue('#code'), '4821', 'a personal code is used once: Share again joins with the TV code');
+    await page.done();
+});
+
+test('line mode: the capture ended while waiting: "Your turn - Share now" with an alert; Leave line', { timeout: 90000 }, async () => {
+    const tv = lineTv();
+    const page = await open({ init: [RECORD_DISPLAY, RECORD_NOTES, timeouts({ waitMqttMs: 1500 })] });
+    await page.goto(E.web.url + '/tv/');
+    await page.fill('#code', '4821');
+    await page.click('#shareBtn');
+    await page.waitForSelector('#queuePanel', { state: 'visible', timeout: 15000 });
+    assert.match(await text(page, '#queueCode'), /^Your personal code: 4821-\d\d$/, 'the TV code gave a personal code');
+    await page.evaluate(() => window.__gdm.stream.getTracks().forEach(t => t.stop())); // "Stop sharing" in the browser bar
+    tv.line.walkIn = '';
+    tv.advance();
+    await page.waitForSelector('#shareNowBtn', { state: 'visible', timeout: 10000 });
+    assert.equal(await text(page, '#queueTitle'), 'Your turn - Share now');
+    assert.equal(await text(page, '#queueChip'), 'Your turn');
+    assert.ok((await page.evaluate(() => window.__notes)).some(n => n.title === 'Your turn - Share now'), 'a notification');
+    assert.equal(tv.received('cast').length, 0);
+    await page.click('#shareNowBtn');
+    await until(() => tv.received('cast').length === 1, 10000, 'cast start after Share now');
+    assert.equal(await gdmCalls(page), 2, 'Share now picks the screen again');
+    await page.click('#stopBtn');
+    await page.waitForSelector('#homeCard', { state: 'visible' });
+    await page.done();
+
+    // Leave line.
+    tv.enableLine({ mode: 'line' });
+    tv.line.walkIn = 'olderwebsite0002';
+    const p2 = await open({ init: [RECORD_DISPLAY, timeouts({ waitMqttMs: 1500 })] });
+    await p2.goto(E.web.url + '/tv/');
+    await p2.fill('#code', '4821');
+    await p2.click('#shareBtn');
+    await p2.waitForSelector('#queuePanel', { state: 'visible', timeout: 15000 });
+    assert.equal(tv.line.entries.length, 1);
+    await p2.click('#leaveBtn');
+    await p2.waitForSelector('#homeCard', { state: 'visible' });
+    assert.equal(await text(p2, '#noticeTitle'), 'You left the line.');
+    await until(() => tv.line.entries.length === 0, 8000, 'the TV took it out of the line');
+    await p2.done();
 });

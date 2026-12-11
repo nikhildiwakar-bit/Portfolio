@@ -64,6 +64,28 @@ public final class VectorsTest {
         String nc = Pairing.newShortCode(new java.security.SecureRandom());
         T.ok(Pairing.isShort(nc) && nc.equals(Pairing.normalize(nc)), "newShortCode gives 4 digits: " + nc);
 
+        // Office TV 4.9+ line mode: personal codes (TV code + 2 digits), the TV code's topic, the v3 key.
+        JSONObject pv = v.getJSONObject("slot");
+        String pc = pv.getString("code");
+        T.ok(Pairing.isSlot(pc) && !Pairing.isSlot(sc) && !Pairing.isShort(pc), "isSlot");
+        T.eq(pc, Pairing.normalize("4821 37"), "normalize '4821 37'");
+        T.eq(pc, Pairing.normalize("4821-37"), "normalize '4821-37'");
+        T.eq(null, Pairing.normalize("48213"), "5 digits invalid");
+        T.eq(null, Pairing.normalize("4821370"), "7 digits invalid");
+        T.eq(pv.getString("displayCode"), Pairing.display(pc), "display 4821-37");
+        T.eq(pv.getString("tvCode"), Pairing.tvCodeOf(pc), "tvCodeOf");
+        T.eq(pc, Pairing.slotCode(pv.getString("tvCode"), "37"), "slotCode");
+        T.eq(pv.getString("topic"), Pairing.topic(pc), "topic(personal) == topic(TV code)");
+        T.eq(Pairing.topic(sc), Pairing.topic(pc), "same topic as 4821");
+        T.eq(pv.getString("keyHex"), T.hex(Pairing.key(pc)), "key v3");
+        T.ok(!T.hex(Pairing.key(pc)).equals(T.hex(Pairing.key(sc))), "own key, not the TV code's");
+        RelayCrypto prc = new RelayCrypto(pc);
+        JSONObject pm = pv.getJSONObject("message");
+        T.eq(pm.getString("envelope"), prc.sealWithIv(pm.getString("plaintext"), T.unhex(pm.getString("ivHex"))),
+                "personal sealWithIv == vector envelope");
+        T.eq(pm.getString("plaintext"), prc.open(pm.getString("envelope")), "personal open(vector envelope)");
+        T.eq(null, src.open(pm.getString("envelope")), "the TV code's key cannot open a personal envelope");
+
         RelayCrypto rc = new RelayCrypto(code);
         T.eq(v.getString("topic"), rc.topic(), "RelayCrypto.topic");
         JSONObject m = v.getJSONObject("message");

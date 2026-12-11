@@ -175,6 +175,9 @@ final class PhoneServer {
             }
             // A laptop meeting that is live is never replaced by a phone (Office TV 4.9+).
             boolean laptop = CastActivity.liveBlocking();
+            // Line mode (4.9+): laptops waiting in the line are not jumped by a phone either.
+            boolean line = !laptop && QueueManager.phoneBlocked();
+            laptop |= line;
             boolean phoneBusy;
             synchronized (LOCK) {
                 phoneBusy = active != null && !active.ended;
@@ -198,7 +201,8 @@ final class PhoneServer {
                 DebugHooks.event("phone=rejected reason=laptop");
                 CrashLog.note(app, "Phone refused: a laptop meeting is live on this TV.");
                 out.write(MirrorProtocol.okReply(secret, MirrorProtocol.nonceOf(hello)));
-                MirrorProtocol.writeMessage(out, MirrorProtocol.T_BYE, MirrorProtocol.byePayload(true, BUSY_LAPTOP));
+                MirrorProtocol.writeMessage(out, MirrorProtocol.T_BYE,
+                        MirrorProtocol.byePayload(true, line ? QueueManager.BUSY_PHONE_LINE : BUSY_LAPTOP));
                 out.flush();
                 closeQuietly(c);
                 return;
@@ -483,6 +487,7 @@ final class PhoneServer {
                 if (was) active = null;
             }
             if (was) RelayManager.meetingEnded(app);
+            if (was) QueueManager.tvFreed(); // line mode: the next laptop may be called
             if (cb != null) {
                 onEnd = null;
                 cb.run();

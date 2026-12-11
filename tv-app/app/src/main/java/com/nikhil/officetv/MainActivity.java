@@ -99,6 +99,10 @@ public class MainActivity extends Activity {
     private ImageView phoneQr;
     private TextView phoneAddr;
     private String phoneLinkShown;
+    /** Office TV 4.9+: "Many laptops" mode (the line on this screen) and the mode button in the settings row. */
+    private LineDashboard lineDash;
+    private View lineCard;
+    private Button modeButton;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -138,6 +142,8 @@ public class MainActivity extends Activity {
         setupCard = setupCard();
         howCard = howCard();
         phoneCard = phoneCard();
+        lineDash = new LineDashboard(this, ui, this::newCodeDialog);
+        lineCard = lineDash.build();
         if (twoCols) {
             body = new LinearLayout(this);
             body.setOrientation(LinearLayout.HORIZONTAL);
@@ -145,6 +151,7 @@ public class MainActivity extends Activity {
             codeColumn = left;
             left.addView(hero, fill(0, 0, 0, gap));
             left.addView(settings, fill(0, 0, 0, 0));
+            right.addView(lineCard, fill(0, 0, 0, gap));
             right.addView(setupCard, fill(0, 0, 0, 0));
             right.addView(howCard, fill(0, 0, 0, gap));
             if (PhoneServer.ENABLED) right.addView(phoneCard, fill(0, 0, 0, 0));
@@ -157,6 +164,7 @@ public class MainActivity extends Activity {
             page.addView(body, fill(0, 0, 0, gap));
         } else {
             page.addView(hero, fill(0, 0, 0, gap));
+            page.addView(lineCard, fill(0, 0, 0, gap));
             page.addView(setupCard, fill(0, 0, 0, gap));
             page.addView(howCard, fill(0, 0, 0, gap));
             if (PhoneServer.ENABLED) page.addView(phoneCard, fill(0, 0, 0, gap));
@@ -469,7 +477,11 @@ public class MainActivity extends Activity {
         renameButton = ui.button("Rename TV", 15, false, v -> renameDialog());
         newCodeButton = ui.button("New TV code", 15, false, v -> newCodeDialog());
         tvAppsButton = ui.button("Other TV apps", 15, false, v -> openTvApps());
-        Button[] bs = {awakeButton, renameButton, newCodeButton, tvAppsButton};
+        modeButton = ui.button("", 15, false, v -> {
+            QueueManager.setLineMode(this, !QueueManager.lineMode(this));
+            refresh();
+        });
+        Button[] bs = {awakeButton, renameButton, newCodeButton, tvAppsButton, modeButton};
         for (int i = 0; i < bs.length; i++) {
             LinearLayout.LayoutParams lp;
             if (roomy) {
@@ -492,6 +504,7 @@ public class MainActivity extends Activity {
         ControlService.start(this);
         RelayManager.start(this);
         RelayManager.setListener(relayChanged);
+        if (lineDash != null) lineDash.attach();
         handler.removeCallbacks(tick);
         handler.post(tick);
     }
@@ -500,6 +513,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         handler.removeCallbacks(tick);
         RelayManager.setListener(null);
+        if (lineDash != null) lineDash.detach();
         if (visible.get() == this) visible = new java.lang.ref.WeakReference<>(null);
         super.onPause();
     }
@@ -568,6 +582,10 @@ public class MainActivity extends Activity {
         setupCard.setVisibility(setup ? View.VISIBLE : View.GONE);
         // Two columns: the setup card takes the place of "How it works". One column: both, setup first.
         howCard.setVisibility(twoCols && setup ? View.GONE : View.VISIBLE);
+        // Line mode (4.9+): the line and the personal codes; "How it works" makes room for them.
+        put(modeButton, QueueManager.lineMode(this) ? "Laptops: Many, in a line (up to 10)" : "Laptops: One at a time");
+        lineDash.refresh();
+        if (lineDash.shown()) howCard.setVisibility(View.GONE);
 
         refreshStatus();
         if (PhoneServer.ENABLED) refreshPhone();

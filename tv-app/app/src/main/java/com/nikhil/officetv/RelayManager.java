@@ -90,6 +90,7 @@ final class RelayManager {
      */
     static synchronized void appStarted(Context c) {
         setApp(c);
+        QueueManager.appStarted(app); // the line comes back first (after a crash or power cut): it holds the code
         lifetime().meetingEnded(Prefs.pairCode(app), System.currentTimeMillis());
         Prefs.saveCodeLifetime(app, life);
         checkDue = true;
@@ -107,6 +108,7 @@ final class RelayManager {
         relay = newRelay;
         try {
             client = new RelayClient(relay, code, new Commands(app, code), Tls.socketFactory(app));
+            client.setSlotCodes(QueueManager.slotCodes(app)); // line mode: the personal codes' keys (4.9+)
             client.start();
         } catch (RuntimeException e) {
             client = null;
@@ -135,7 +137,18 @@ final class RelayManager {
     static synchronized String newCode(Context c, String why) {
         setApp(c);
         if (!"taken".equals(why)) tries = 0;
+        // Line mode: every personal code changes with the TV code, so this is a new meeting. Each person in the line is
+        // told ("removed", sealed with their old code) through the old connection before it closes.
+        java.util.List<String> last = QueueManager.newMeeting(app, client);
         String v = Prefs.newPairCode(app);
+        QueueManager.codeChanged(app, v);
+        boolean handedOver = false;
+        if (client != null && !last.isEmpty()) {
+            client.stopAfter(last, true);
+            client = null;
+            code = null;
+            handedOver = true;
+        }
         lifetime().renewed();
         Prefs.saveCodeLifetime(app, life);
         MAIN.removeCallbacks(renewWhenDue);
@@ -144,6 +157,7 @@ final class RelayManager {
         CrashLog.note(app, "New TV code (" + why + ").");
         DebugHooks.codeChanged(v, why);
         if (client != null) restart(app);
+        else if (handedOver) start(app);
         else notifyListener();
         return v;
     }
@@ -200,13 +214,42 @@ final class RelayManager {
         if (app == null) return;
         long now = System.currentTimeMillis();
         boolean live = meetingLive();
-        if (lifetime().due(live, now)) {
+        boolean lineHolds = QueueManager.holdsCode(app);
+        if (lifetime().due(live, lineHolds, now)) {
             newCode(app, life.reason());
             return;
         }
         long wait = life.waitMs(now);
         MAIN.removeCallbacks(renewWhenDue);
-        if (wait >= 0 && !live) MAIN.postDelayed(renewWhenDue, wait + 500);
+        // While the line holds the code, QueueManager calls lineEmptied() when it is empty or expired.
+        if (wait >= 0 && !live && !lineHolds) MAIN.postDelayed(renewWhenDue, wait + 500);
+    }
+
+    /** Line mode: the line became empty or expired; a planned after-meeting renewal may happen now. */
+    static void lineEmptied(Context c) {
+        final Context ctx = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+        MAIN.post(() -> {
+            synchronized (RelayManager.class) {
+                setApp(ctx);
+                renewIfDue();
+            }
+        });
+    }
+
+    /** Line mode: the personal codes changed (a slot got a new code, the mode changed): new keys for the relay. */
+    static void slotsChanged(Context c) {
+        RelayClient cl;
+        synchronized (RelayManager.class) {
+            cl = client;
+        }
+        if (cl != null) cl.setSlotCodes(QueueManager.slotCodes(c));
+    }
+
+    /** The running relay client (pushes to laptops in the line), or null. */
+    static RelayClient client() {
+        synchronized (RelayManager.class) {
+            return client;
+        }
     }
 
     private static CodeLifetime lifetime() {

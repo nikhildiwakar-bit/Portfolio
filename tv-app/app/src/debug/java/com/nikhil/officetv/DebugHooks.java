@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   OTV_TEST port=8080 token=&lt;hex&gt; code=&lt;pairing code&gt;   (logged again whenever the code changes)
  *   GET  /api/status   (header X-Token)      status object + relay state + cast state
  *   POST /api/cmd      {"cmd":..,"args":{}}  runs a command exactly like one that came through the relay
+ *   POST /api/mode?line=1                    line mode on (1) or off (0) (Office TV 4.9+, "Many laptops")
  *   POST /api/tone?ms=8000                   plays a 440 Hz test tone (USAGE_MEDIA) for that long (ms=0 stops
  *                                            it), for the phone sound test (tv-app/ci/phone-smoke.sh)
  * </pre>
@@ -170,6 +171,10 @@ final class DebugHooks {
             } else if (method.equals("GET") && route.equals("/api/status")) {
                 status = 200;
                 out = status();
+            } else if (method.equals("POST") && route.equals("/api/mode")) {
+                status = 200;
+                QueueManager.setLineMode(app, queryInt(path, "line", 0) == 1);
+                out = Actions.result(true, QueueManager.lineMode(app) ? "Line mode on." : "Line mode off.");
             } else if (method.equals("POST") && route.equals("/api/tone")) {
                 status = 200;
                 out = tone(queryInt(path, "ms", 3000));
@@ -202,6 +207,9 @@ final class DebugHooks {
         s.put("castSession", CastActivity.currentSession());
         s.put("castState", CastActivity.liveState());
         s.put("castLive", CastActivity.liveBlocking());
+        org.json.JSONArray codes = new org.json.JSONArray();
+        for (String c : QueueManager.slotCodes(app)) codes.put(c);
+        s.put("lineCodes", codes); // 4.9+ line mode: the 10 personal codes (empty in single mode)
         s.put("canOpenFromBackground", Actions.canOpenFromBackground(app));
         s.put("inForeground", OfficeTvApp.inForeground());
         return s;

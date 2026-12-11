@@ -158,6 +158,37 @@ sound travels as uncompressed 16-bit PCM, 48 kHz stereo, in 10 ms chunks on the 
 (about 1.5 Mbit/s, PROTOCOL.md section 10); the TV keeps at most about 150 ms of it waiting, so it stays in step
 with the picture. A TV with an older Office TV shows the picture without sound.
 
+## Many laptops in a line (Office TV 4.9)
+
+For meetings where several people show their screens one after the other. On the TV's home screen press
+**Laptops: One at a time** once: it becomes **Laptops: Many, in a line (up to 10)**. (Press it again to go back; one at
+a time is the default and works as before.)
+
+- The home screen then shows **10 personal codes** in large type, for example `4821-37`: the TV code plus 2 digits.
+  Each person types one of them (or the TV code; the TV then gives them a free personal code). A personal code is
+  used once: when its person leaves the line, it changes.
+- The first laptop presents. The others see "You are number 2 in line for Conference Room", their personal code, an
+  optional name field (the TV shows the name, else "Laptop 3") and **Leave line**. The screen is picked with the first
+  click and kept ready; nothing is sent to the TV while waiting.
+- When the presenter stops, the next person is called automatically and their screen appears by itself (no second
+  click). If they stopped the browser's sharing meanwhile, their page shows **Your turn - Share now** with a
+  notification. Between turns the home screen shows "Calling Asha 4821-52 0:58 [Skip] [Pause line]".
+- The called person has a **turn window** (Turn: 60 s on the home screen; 30, 60 or 120 s). Missing it once moves them
+  to the end of the line; twice removes them.
+- With the remote: on the home screen OK on a person gives **Call now**, **Move up**, **Move down**, **Remove**;
+  **Pause line** / **Resume line**, **New meeting** (everyone leaves the line and all codes change). During a
+  presentation: hold OK (or press MENU / INFO) for the line panel; on touch panels tap the screen for [Line] [End turn].
+  **Back** must be pressed twice to end the current turn (once in one-laptop mode). A chip shows when someone joins.
+- Phones cannot share while people are in the line. After a crash or power cut the line comes back if it is under 15
+  minutes old; the TV code does not change while people are in the line.
+
+**Personal codes need the updated Office TV website.** The website that is live today only accepts 4-digit codes.
+Until the updated website has contacted a TV, its line card says "Personal codes work with the updated Office TV
+website. Until then: TV code 4821, one laptop at a time; others are told the TV is busy." With today's website a TV in
+line mode still works with its TV code: the first laptop presents, others are told "Someone is presenting on ... Please
+wait until the TV is free, then share again." The updated website joins the line first and falls back to the old way
+on TVs with Office TV 4.8 or older. Details: PROTOCOL.md section 11.
+
 ## Office TV 4.9 changes (a live meeting is never replaced; one code per TV)
 
 Two meetings at once in two rooms of a school: room B's laptop appeared on room A's TV. Two causes are fixed in the
@@ -275,6 +306,10 @@ meeting replaced. Update every TV.
     and passive detection), the busy decision (`CommandsTest`) and when the code is renewed
     (`tests/jvm/app/CodeLifetimeTest.java`). Needs the org.json,
     android-all and ZXing core jars (see the script header).
+  - Line mode (4.9): `line/LineModel` (pure Java, `tests/jvm/line/LineModelTest.java` with a fake clock), `QueueManager`,
+    `LineDashboard`, `LinePanel`; `tests/node/queue.test.mjs` (the website's `tv/line.js` against a fake TV with a
+    line), `personal-codes.test.mjs` (v3 codes, the 6-digit receiver, envelope sizes) and `syntax-guard.test.mjs`
+    (every bundled `tv/*.js` must run on WebView 72: no `?.`, `??`, `||=`, `replaceAll`...).
   - `node --test tests/node/` and `node --test tests/web/` test the website.
 - Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, both flavors):
   `ci/smoke.sh` installs the debug APK, checks the home screen (code, link, no overlapping text), crashes and

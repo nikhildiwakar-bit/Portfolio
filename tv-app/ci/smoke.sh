@@ -368,6 +368,30 @@ else
 fi
 crash_scan "screen sharing"
 
+# ---------------------------------------------------------------- 4.9 line mode ("Many laptops"), commands only
+# Through the debug test API: no screen is opened here (the line's turns are covered by the JVM and Node tests).
+go_home >/dev/null
+if [ "$(http POST '/api/mode?line=1' '{}')" = 200 ] && [ "$(status_field mode)" = line ]; then
+    pass "line mode on (debug API)"
+    n=$(status_field lineCodes | tr ',' '\n' | grep -cE '^[0-9]{6}$')
+    if [ "$n" = 10 ]; then pass "10 personal codes"; else fail "status.lineCodes has $n personal codes, expected 10"; fi
+    L1=$(new_session | tr -dc 'a-z0-9' | head -c 16); L2=$(new_session | tr -dc 'a-z0-9' | head -c 16)
+    api_cmd "{\"cmd\":\"queue\",\"args\":{\"action\":\"join\",\"ticket\":\"$L1\",\"mqtt\":true}}" queue-join-1
+    if [ "$CMD_OK" = true ] && [ "$CMD_MSG" = "It is your turn." ]; then pass "queue join while free -> \"$CMD_MSG\""; else warn "queue join 1 -> ok=$CMD_OK \"$CMD_MSG\""; fi
+    api_cmd "{\"cmd\":\"queue\",\"args\":{\"action\":\"join\",\"ticket\":\"$L2\",\"name\":\"CI laptop\",\"mqtt\":true}}" queue-join-2
+    case $CMD_MSG in "You are number 2 in line for "*) pass "second laptop waits -> \"$CMD_MSG\"" ;; *) warn "queue join 2 -> ok=$CMD_OK \"$CMD_MSG\"" ;; esac
+    if [ "$(status_field line)" = 2 ]; then pass "status.line = 2"; else warn "status.line = $(status_field line), expected 2"; fi
+    wait_until 5 logged "queue=join" || warn "no 'queue=join' log line"
+    api_cmd "{\"cmd\":\"queue\",\"args\":{\"action\":\"leave\",\"ticket\":\"$L1\"}}" queue-leave-1
+    api_cmd "{\"cmd\":\"queue\",\"args\":{\"action\":\"leave\",\"ticket\":\"$L2\"}}" queue-leave-2
+    if [ "$CMD_OK" = true ]; then pass "queue leave"; else warn "queue leave -> ok=$CMD_OK \"$CMD_MSG\""; fi
+    http POST '/api/mode?line=0' '{}' >/dev/null
+    if [ "$(status_field mode)" = single ]; then pass "line mode off again"; else fail "line mode still on"; fi
+else
+    warn "line mode could not be switched on through the debug API (mode=$(status_field mode))"
+fi
+crash_scan "line mode"
+
 # ---------------------------------------------------------------- real relay: encrypted ping + cast via ntfy.sh
 if [ "$RELAY_UP" = 1 ]; then
     relay_step ping
