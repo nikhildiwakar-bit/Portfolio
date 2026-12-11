@@ -8,8 +8,9 @@ import android.os.Looper;
 import android.webkit.WebView;
 
 /**
- * App start: installs the crash log, makes a new TV code (a new one every time Office TV starts), warms up the web
- * engine and tracks whether one of our screens is visible.
+ * App start: installs the crash log, tells RelayManager (the TV code stays; Office TV 4.9+ renews it only after a
+ * meeting, on "New TV code" or when another TV has it), warms up the web engine and tracks whether one of our screens
+ * is visible.
  */
 public class OfficeTvApp extends Application {
     /** Warm-up of the web engine: this long after the start, and the page is dropped this long after that. */
@@ -28,9 +29,9 @@ public class OfficeTvApp extends Application {
         super.onCreate();
         CrashLog.install(this);
         try {
-            RelayManager.opened(this, "start");
+            RelayManager.appStarted(this);
         } catch (RuntimeException e) {
-            CrashLog.note(this, "New code at start: " + e);
+            CrashLog.note(this, "TV code at start: " + e);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         main.postDelayed(() -> warmUpWebEngine(main), WARM_UP_AFTER_MS);

@@ -35,6 +35,22 @@ Both implementations **must** reproduce them exactly.
   uppercase → remove spaces and dashes (`-`, U+2010–U+2015) → map `O`→`0`, `I`→`1`, `L`→`1` → must then
   be exactly 10 characters from the alphabet, otherwise invalid (`null`). `U` is invalid.
 
+**4-digit codes (Office TV 3.6+).** TVs show a 4-digit code (`0000`–`9999`, same derivation as below) and also use
+the MQTT brokers (§6). 10⁴ codes are shared by every TV, so two TVs can draw the same one; a TV checks its code for
+another TV and the receivers detect a second TV on a session (§8b).
+
+**Code lifetime (Office TV 4.9+).** The code survives restarts. It does **not** change when Office TV opens, on Home,
+when the screen turns on or when the app restarts. It changes only:
+
+- with **New TV code** on the home screen (which also replaces the phone secret, §10);
+- when another TV uses the same code (§8b): at once, or right after the meeting that is live on this TV (a TV in a
+  live meeting never gets a new code);
+- **2 minutes after a laptop or phone meeting ended**, unless another meeting started meanwhile (a "one-time" code:
+  the next meeting gets a fresh code, so a laptop that shared to this TV cannot "Share again" onto it later from
+  another room; the 2 minutes keep "Share again with sound" and a quick re-share working). A meeting cut off by a
+  restart counts as ended at the restart. The plan is kept in prefs (`code_renew_at`, `code_conflict`,
+  `code_meeting`).
+
 ## 2. Derivation
 
 All strings are UTF-8. `SHA256` is plain SHA-256.
@@ -91,7 +107,7 @@ as is. Office TV 3.0 has two commands:
 | `cmd` | `args` | ack |
 |---|---|---|
 | `ping` | `{}` | `ok:true`, `msg` "The TV is online.", `data` = status object |
-| `cast` | `{action:"start"\|"stop", session}` (session: 12–32 chars `[a-z0-9]`) | see §8; `start` acks carry the status object in `data` |
+| `cast` | `{action:"start"\|"stop", session, owner?}` (session: 12–32 chars `[a-z0-9]`; owner, 4.9+, optional: a random per-browser id, 8–64 chars `[A-Za-z0-9_-]`) | see §8; `start` acks carry the status object in `data` |
 
 **Every other command** (including `open`, `youtube`, `key`, `volume`, `apps`, `app`, `file`, `screen`,
 `awake` and `rename` from Office TV 2.x) is answered with
@@ -118,6 +134,8 @@ Status object:
 | `phone` | 3.3+: the TV accepts Android phone mirroring on the local network (section 10). |
 | `phonePort` | TCP port of the phone mirroring server (47300–47309), 0 if it is not running. |
 | `phoneConnected` | A phone is connected right now. |
+| `busy` | 4.9+: a laptop meeting is live (§8: another laptop's `cast start` is refused) or a phone is mirroring. |
+| `tvId` | 4.9+: this TV's permanent random id (16 chars `[a-z0-9]`, made once, never renewed, not even with a new code). Two TVs that answer one code have different ids. |
 
 ## 6. Relay usage
 
@@ -160,8 +178,10 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
    `https://fs-office-tv.up.railway.app/receive.html#s=<session>&code=<TV code>[&relay=<url>]`
    (`relay` only when not the default; its value is URI-encoded). The URL is fixed in the app (the laptop
    cannot choose it). The fragment is never sent to a server; the page removes it from the address bar at
-   once, and the WebView blocks all navigation, so the TV code never reaches another site. The only
-   JavaScript interface is `OfficeTvCast.close()`. The ack:
+   once, and the WebView blocks all navigation, so the TV code never reaches another site. The JavaScript
+   interface is `OfficeTvCast`: `close()`, `closeWith(reason)` (4.2+), and (4.9+) `state(state)` (the receiver's
+   state: `waiting`, `connecting`, `playing`, `approval` (the guest question is on screen), `reconnecting`, `ended`;
+   `ended` comes before the page's closing text) and `conflict()` (§8b); none returns data. The ack:
    - `ok:true` "The TV is ready to show your screen." once the cast screen is open (the TV waits up to 8 s
      for it; `data` = status object).
    - `ok:false` "The TV needs a one-time setup before it can show your screen: on the TV, open Office TV
@@ -171,6 +191,11 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
      update “Android System WebView” (or Google Chrome) from the TV's app store." (the TV shows the same
      message full screen for a few seconds).
    - `ok:false` "Invalid screen sharing session. Please reload the page and try again." for a bad session.
+   - 4.9+: `ok:false` "This TV is already showing another laptop. Ask that person to click Stop sharing (or press
+     Back on the TV remote), then share again." when a meeting is live on the TV, and "A phone is showing its screen
+     on this TV. Stop it on the phone (or press Back on the TV remote), then share again." while a phone mirrors
+     (`data` = status object). Nothing is opened (with a 4-digit code the laptop's offer may be out already; no
+     receiver answers it). See "A live meeting is never replaced" below.
 4. Laptop publishes the **offer** as `c2r` signal messages. The receiver subscribes with
    `/sse?since=5m`, so an offer published before the page finished loading is replayed by ntfy.
 5. Receiver answers (again after ICE gathering completes) with `r2c` signal messages and plays the
@@ -186,8 +211,22 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
 
 **The TV's cast screen** (`CastActivity`):
 
-- One at a time (`singleTask`). A new `start` replaces the current session in place (the old WebView is
-  destroyed, which closes its peer connection, so the old laptop sees the TV leave).
+- One at a time (`singleTask`). **A live meeting is never replaced (4.9+).** One decision,
+  `CastActivity.startDecision(session, owner)` (ALLOW or BUSY), is asked by `Commands.cast` before anything opens
+  and again in `CastActivity.load()`:
+  - the same session again: kept (ALLOW);
+  - a phone is mirroring: BUSY;
+  - the session on screen is live: BUSY, unless the new `start` has the same `owner` as that session (a browser
+    replacing its own share). Live = the receiver page's state (`OfficeTvCast.state`) is `playing` or `approval`;
+    `connecting` for less than 60 s; `reconnecting` for less than 45 s; opening (no state yet) or `waiting` for less
+    than 20 s (after that the laptop evidently did not come). `ended` is not live.
+  - otherwise ALLOW: a session that is not live any more is replaced in place (the old WebView is destroyed, which
+    closes its peer connection, so the old laptop sees the TV leave with reason `replaced`).
+
+  Before refusing, `cast start` waits up to 1.5 s for the session on screen to end: the website's "Share again with
+  sound" says `bye` on the data channel, then sends a new `start` about 300 ms later. Refusals and replacements are
+  logged (`CrashLog` notes; "Last refused" and "Last share ended: another laptop started sharing" on the home screen).
+  A planned queue mode will add QUEUED next to BUSY in `startDecision`. Back on the remote always frees the TV.
 - Full screen (immersive), black, screen kept on, hardware accelerated; the screen is woken from standby.
   A native "Getting ready…" is shown until the receiver page has drawn; the page then shows its own
   "Waiting for the laptop…".
@@ -218,6 +257,36 @@ Signal message (plaintext, sealed exactly like commands: same key, AAD = topic, 
 
 Relay cost of one sharing session: 4 messages (command, ack, offer, answer), plus 2 if stopped before
 the connection was up.
+
+### 8b. Two TVs with one code (4.9+)
+
+4-digit codes can collide (§1). Three things find a second TV on this TV's code, with no website change:
+
+- **The receiver page** (`CastChannel` / `CastReceiver` in `tv/cast.js`, bundled in the APK). Each receiver remembers
+  the ids of the `r2c` messages it sent (also in `localStorage`, so a page opened again for the same session does not
+  take its own earlier messages for another TV's). An `r2c` message for its session with any other id (another TV's
+  `ready`, `answer` or `bye`; fresh by the same 300 s rule) is foreign. 4-digit sessions show nothing of the laptop
+  (picture, sound, direct video, camera) until the network check (and a guest's OK) passed **and** 1 s
+  (`HOLD_MS`) after the connection came up. A foreign message before anything is shown ends the session with reason
+  `conflict` on that TV, showing nothing: the laptop gets `{"type":"tvbye","reason":"conflict"}` + `bye` on the data
+  channel if it is open, and a relay `bye` with data `conflict` (even before an offer came, so the laptop does not
+  wait for an answer). Older websites show a generic stop or "The TV could not show your screen". The page calls
+  `OfficeTvCast.conflict()`. A foreign message after the picture is shown does not end the meeting; the page calls
+  `conflict()` once. Both TVs normally see each other, so both end.
+- **Passive detection** (`RelayClient`, no extra messages): a `t2c` ack on the topic for a command this TV ran (or
+  runs a moment later), with an ack id this TV never sent, comes from another TV (`Handler.onConflict`, once per
+  command). It also catches TVs with older apps (3.6–4.8).
+- **The code check** (`RelayClient.probe`): a `c2t` `ping` with a fresh id that this TV does not answer itself; any
+  ack is another TV. It waits up to 5 s for two brokers, then goes to every connected broker; over ntfy only when no broker
+  is up, and only for the first check after a start or a new code (ntfy's daily quota is shared by the whole office). Without the ntfy server clock it
+  reads the `Date` header of a `HEAD` of the relay root first. Answer wait 4 s. Result FREE, TAKEN or UNKNOWN (the
+  ping could not go out: checked again in 30 s, not taken as free). Run when the relay is first connected, when it is
+  back after being down 30 s or more, when the screen turns on, and every 5 minutes plus up to 1 minute at random.
+  TVs answer a `ping` on its own thread (a slow `cast start` never delays it), and a `ping` over MQTT even when its
+  time is off (another TV's clock may be wrong; MQTT keeps no history, so it is never an old copy).
+
+In every case the TV gets a new code (`taken`) at once, or right after the meeting that is live on it. After five
+taken codes in a row it waits for the next check.
 
 ### 8a. The TV's camera (4.4+)
 
@@ -250,15 +319,16 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
 
 - Log lines with tag `OfficeTV`: `OTV_TEST port=<p> token=<t> code=<TV code>` when the background service
   starts, `OTV_TEST relay=<STATE> code=<code>` on every relay state change (`CONNECTED`, `CONNECTING`,
-  `OFFLINE`, `RATE_LIMITED`, `STOPPED`), `OTV_TEST cast=open|page-loaded|message|closed session=<s> …`
+  `OFFLINE`, `RATE_LIMITED`, `STOPPED`), `OTV_TEST cast=open|page-loaded|message|closed|refused|conflict session=<s> …`, `cast=state <state> session=<s>` (4.9+),
+  `code=<code> reason=button|taken|after-meeting`, `code-check code=<c> result=FREE|TAKEN|UNKNOWN tries=<n>`
   and `OTV_TEST a11y=connected`; for phone mirroring `OTV_TEST phonekey=<secret>`, `phone=listening port=<p>`,
-  `phone=connected|config|screen opened|decoding …|disconnected …|rejected reason=auth|busy` (TV role) and
+  `phone=connected|config|screen opened|decoding …|disconnected …|rejected reason=auth|busy|laptop` (TV role) and
   `sender=CONNECTING|STREAMING|IDLE|ERROR msg=…`, `sender=frames n=<n>` (phone role). Phone sound (3.5+):
   `phone=audio playing rate=<hz> ch=<n>` once when the TV starts playing, then about every 5 s
   `phone=audio chunks=<n> rms=<average RMS of the last 5 s> dropped=<n> underruns=<n>` (TV role), and
   `sender=audio on rate=<hz> ch=<n>` or `sender=audio off reason=<api|permission|error …>` (phone role).
 - A JSON API on **127.0.0.1 only** (port 8080–8090; reach it with `adb forward`), header `X-Token: <t>`:
-  `GET /api/status` (status object + `code`, `relay`, `relayDetail`, `castSession`,
+  `GET /api/status` (status object + `code`, `relay`, `relayDetail`, `castSession`, `castState` and `castLive` (4.9+),
   `canOpenFromBackground`, `inForeground`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
   exactly like one that came through the relay, and `POST /api/tone?ms=<n>`, which plays a 440 Hz test tone
   (stereo 48 kHz 16-bit, amplitude 12000, `USAGE_MEDIA`, capture allowed) for up to 30 s on its own thread
@@ -290,6 +360,7 @@ link and `officetvphone://connect?h=…&p=…&k=…&n=…` (the website's fallba
 | phone → TV | `"OTVP1"` · nonce (16 random bytes) · HMAC-SHA256(secret, nonce ‖ `"phone"`) — 53 bytes |
 | TV → phone (accepted) | `"OK"` · HMAC-SHA256(secret, nonce ‖ `"tv"`) — 34 bytes, proves it is the TV from the QR code |
 | TV → phone (refused) | `"NO"` · reason: 1 = wrong secret (old QR code), 2 = busy (another phone is connected), 3 = version |
+| TV → phone (4.9+, a laptop meeting is live) | `"OK"` · HMAC as above, then a BYE (error) with "This TV is showing a laptop right now. …", then the TV closes: every phone version shows that text (older phones show reason 2 as "another phone"). |
 
 The TV closes the connection at once on wrong magic, compares MACs in constant time, allows 4 s for the
 handshake and at most 4 handshakes at a time, and accepts one phone at a time.

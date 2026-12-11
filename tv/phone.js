@@ -1,7 +1,7 @@
 // Target of the QR code on the Office TV home screen: .../tv/phone.html#h=IP&p=PORT&k=SECRET&n=NAME&c=CODE.
 // The TV details live only in the fragment, which browsers never send to a server; it is removed from the
-// address bar at once. With the TV code (c: 4 digits on Office TV 3.6+, a new one every time the TV app
-// opens, so the QR code changes with it) and a browser that can capture its screen, the phone shares
+// address bar at once. With the TV code (c: 4 digits on Office TV 3.6+; 4.9+ makes a new one after each
+// meeting, so the QR code changes with it) and a browser that can capture its screen, the phone shares
 // straight from this page, like a laptop (no app): the same steady frame rate, and a shared tab's sound plays
 // on the TV only. Otherwise the page hands the details to the Office TV app.
 import { normalizeCode, TvLink } from './otv.js';
@@ -94,7 +94,7 @@ function end(text, kind) {
 
 function problem(code, err) {
     if (code === 'tv') return (err && err.message) || 'The TV could not open the screen view.';
-    if (code === 'timeout') return name + ' did not answer. Scan the QR code on the TV again: it changes every time Office TV opens.';
+    if (code === 'timeout') return name + ' did not answer. Scan the QR code on the TV again: it changes after each meeting.';
     if (code === 'no_answer') return name + ' did not answer. Check that the TV is on and Office TV is open.';
     if (code === 'ice') return 'Could not reach ' + name + '. Put the phone on the same Wi-Fi as the TV, then try again.';
     if (code === 'network') return 'Screen sharing works only from a phone on the same Wi-Fi as ' + name + '. Connect to it, then try again.';

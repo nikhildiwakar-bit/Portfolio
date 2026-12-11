@@ -100,7 +100,7 @@ final class DebugHooks {
     }
 
     /**
-     * The TV code changed (why: start, opened, button, taken): logs "OTV_TEST code=&lt;code&gt; reason=&lt;why&gt;" and,
+     * The TV code changed (why: button, taken, after-meeting): logs "OTV_TEST code=&lt;code&gt; reason=&lt;why&gt;" and,
      * once the test API runs, the port line again with the new code, so the last "OTV_TEST port=" line always has
      * the current code (GET /api/status "code" has it too).
      */
@@ -200,6 +200,8 @@ final class DebugHooks {
         String d = RelayManager.detail();
         s.put("relayDetail", d == null ? "" : d);
         s.put("castSession", CastActivity.currentSession());
+        s.put("castState", CastActivity.liveState());
+        s.put("castLive", CastActivity.liveBlocking());
         s.put("canOpenFromBackground", Actions.canOpenFromBackground(app));
         s.put("inForeground", OfficeTvApp.inForeground());
         return s;

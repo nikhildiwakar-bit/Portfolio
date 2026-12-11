@@ -12,7 +12,8 @@ import org.json.JSONObject;
 /**
  * Runs the commands that arrive through the relay (PROTOCOL.md section 5). Office TV 3.0 is screen
  * sharing only, so there are two: "ping" (status) and "cast" (open or close the receiver). Every other
- * command, including the ones older apps had, gets ok=false with {@link #NOT_AVAILABLE}.
+ * command, including the ones older apps had, gets ok=false with {@link #NOT_AVAILABLE}. Also told by the relay
+ * client when another TV answers on this code ({@link #onConflict}).
  */
 final class Commands implements RelayClient.Handler {
     static final String NOT_AVAILABLE = "This feature is not available on this TV app version.";
@@ -59,7 +60,17 @@ final class Commands implements RelayClient.Handler {
         RelayManager.setState(state, detail);
     }
 
-    /** Share my screen (PROTOCOL.md section 8): opens or closes the full-screen WebRTC receiver. */
+    @Override
+    public void onConflict(String why) {
+        // Another TV answered a command this TV ran: both have this code (Office TV 4.9+).
+        CrashLog.note(ctx, "Another TV answers on this code (" + why + ").");
+        RelayManager.conflict(ctx, why);
+    }
+
+    /**
+     * Share my screen (PROTOCOL.md section 8): opens or closes the full-screen WebRTC receiver. Office TV 4.9+: a live
+     * meeting is never replaced; CastActivity.startDecision says whether a start may open now.
+     */
     private JSONObject cast(JSONObject args) throws JSONException {
         String session = args.optString("session", "");
         if ("stop".equals(args.optString("action"))) {
@@ -69,12 +80,24 @@ final class Commands implements RelayClient.Handler {
         if (!CastActivity.validSession(session)) {
             return Actions.result(false, "Invalid screen sharing session. Please reload the page and try again.");
         }
+        // Newer websites send a random id per browser: the same browser may replace its own share.
+        String owner = CastActivity.cleanOwner(args.optString("owner", ""));
+        // The one decision (a meeting on screen that is still live, or a phone, keeps the TV), after waiting a moment
+        // for the share on screen to end: "Share again with sound" says bye, then starts again ~300 ms later.
+        CastActivity.StartDecision d = CastActivity.awaitStartDecision(session, owner, CastActivity.END_WAIT_MS);
+        switch (d.kind) {
+            case BUSY:
+                return refused(session, d);
+            case ALLOW:
+            default:
+                break;
+        }
         // An engine that is known to be too old still gets the cast screen, which explains it on the TV too.
         String engine = WebViewInfo.problem(ctx);
         String url = CastActivity.receiverUrl(session, code != null ? code : Prefs.pairCode(ctx), Prefs.relayUrl(ctx),
                 Qr.lanAddress());
-        Intent i = CastActivity.intent(ctx, url, session);
-        CastActivity.expect(session);
+        Intent i = CastActivity.intent(ctx, url, session, owner);
+        CastActivity.expect(session, owner);
         Actions.wake(ctx);
         try {
             ctx.startActivity(i);
@@ -85,6 +108,10 @@ final class Commands implements RelayClient.Handler {
         }
         if (engine != null) return Actions.result(false, engine);
         boolean opened = CastActivity.awaitOpened(session, OPEN_WAIT_MS);
+        if (!opened && CastActivity.wasRefused(session)) {
+            // A meeting became live while this screen was opening: the screen kept it (CastActivity.load).
+            return refused(session, CastActivity.StartDecision.busy("live while opening", CastActivity.BUSY_LAPTOP));
+        }
         if (!opened && !Actions.canOpenFromBackground(ctx) && !OfficeTvApp.inForeground()) {
             // Android 10+ silently refuses screens from background apps without the one-time setup.
             CastActivity.cancelExpected(session);
@@ -92,10 +119,36 @@ final class Commands implements RelayClient.Handler {
         }
         if (!opened && !CastActivity.awaitOpened(session, OPEN_WAIT_MS)) {
             CastActivity.cancelExpected(session);
+            if (CastActivity.wasRefused(session)) {
+                return refused(session, CastActivity.StartDecision.busy("live while opening", CastActivity.BUSY_LAPTOP));
+            }
             return Actions.result(false, "The TV did not open the screen sharing view. Open Office TV on the TV once, "
                     + "then share again.");
         }
         return withData(Actions.result(true, "The TV is ready to show your screen."), status(ctx));
+    }
+
+    /** "cast start" refused because the TV is busy: nothing was opened; logged for the next field report. */
+    private JSONObject refused(String session, CastActivity.StartDecision d) throws JSONException {
+        CrashLog.note(ctx, "Cast refused: TV busy (" + d.detail + "); new session " + CastActivity.shortId(session) + ".");
+        try {
+            Prefs.castRefused(ctx, CastActivity.BUSY_PHONE.equals(d.message) ? "a laptop while a phone was mirroring"
+                    : "another laptop while this TV was showing one");
+        } catch (RuntimeException e) {
+            // No settings store (JVM tests): the log line above is enough.
+        }
+        JSONObject r = Actions.result(false, d.message);
+        JSONObject st = statusOrNull(ctx);
+        return st == null ? r : withData(r, st);
+    }
+
+    /** The status object, or null if it cannot be built (it only adds detail to a refusal). */
+    private static JSONObject statusOrNull(Context c) {
+        try {
+            return status(c);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** Status object (PROTOCOL.md section 5). */
@@ -119,6 +172,10 @@ final class Commands implements RelayClient.Handler {
         o.put("webview", engine == null ? "" : engine);
         o.put("webviewOk", WebViewInfo.problem(c) == null);
         o.put("casting", !CastActivity.currentSession().isEmpty());
+        // 4.9+: true while a laptop meeting is live (another laptop's "cast start" is refused), and this TV's
+        // permanent id (never renewed): two TVs answering one code differ in it. Older websites ignore both.
+        o.put("busy", CastActivity.liveBlocking() || PhoneServer.current() != null);
+        o.put("tvId", Prefs.tvId(c));
         return o;
     }
 

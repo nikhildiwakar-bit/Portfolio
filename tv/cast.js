@@ -127,7 +127,12 @@ function relayProblem(e) {
 }
 
 /** The TV ended the session because this laptop is on another network (4-digit codes, receiver LAN check). */
-export const TV_REASONS = ['screen-off', 'other-app', 'back', 'tv-error', 'replaced', 'disconnected', 'timeout'];
+export const TV_REASONS = ['screen-off', 'other-app', 'back', 'tv-error', 'replaced', 'disconnected', 'timeout', 'conflict'];
+/**
+ * Office TV 4.9+ receiver, 4-digit codes: after the connection is up, nothing of the laptop is shown for this long, so
+ * a second TV with the same code (its 'ready' or answer for this session) is noticed before anything appears.
+ */
+export const HOLD_MS = 1000;
 
 function deniedError() {
     return castError('denied', 'The TV did not allow sharing.');
@@ -606,6 +611,10 @@ function publishError(r) {
  *     onready(meta) fires for every 'ready' of the receiver ({via}); readyCount counts them. A 'ready' also tells
  *       the link (TvLink.heard) that the TV has this session's 'cast start', so that command needs no ntfy copy.
  *     stopOffer() ends the repeats.
+ *
+ * Two TVs with one code (Office TV 4.9+): a message in this side's own direction for this session that this side did
+ * not send (ownIds: the ids of everything it sent) comes from another TV's receiver. onforeign(cast, meta) reports it.
+ * onown() runs after ownIds grew (the receiver keeps them across a reload of its page).
  */
 export class CastChannel {
     constructor({
@@ -648,6 +657,9 @@ export class CastChannel {
         this._readyTimer = null;
         this._announcing = false;
         this._repeatMs = repeatMs; // 'ready' and offer repeats (2 s; shorter in tests)
+        this.ownIds = [];          // ids of every message this side sent
+        this.onown = null;
+        this.onforeign = null;
     }
 
     init() {
@@ -711,7 +723,9 @@ export class CastChannel {
     }
 
     _onMessage(m, meta) {
-        if (this._closed || !m || m.v !== 1 || m.dir !== this.in || m.session !== this.session || typeof m.id !== 'string') return;
+        if (this._closed || !m || m.v !== 1 || m.session !== this.session || typeof m.id !== 'string') return;
+        if (m.dir === this.out) { this._sameSide(m, meta); return; }
+        if (m.dir !== this.in) return;
         const info = meta && typeof meta === 'object' ? meta : {};
         const now = typeof info.time === 'number' ? info.time : Date.now() / 1000;
         if (typeof m.ts !== 'number' || Math.abs(m.ts / 1000 - now) > FRESH_S) return;
@@ -731,9 +745,25 @@ export class CastChannel {
         if (typeof this.onsignal === 'function') this.onsignal(m.cast, data, { via });
     }
 
+    /** Our own message coming back (the brokers echo it), or another TV's for this session: onforeign. */
+    _sameSide(m, meta) {
+        if (typeof this.onforeign !== 'function' || this.ownIds.indexOf(m.id) >= 0) return;
+        const info = meta && typeof meta === 'object' ? meta : {};
+        const now = typeof info.time === 'number' ? info.time : Date.now() / 1000;
+        if (typeof m.ts !== 'number' || Math.abs(m.ts / 1000 - now) > FRESH_S) return;
+        if (this._seen.indexOf(m.id) >= 0) return;
+        this._seen.push(m.id);
+        if (this._seen.length > 256) this._seen.shift();
+        try { this.onforeign(m.cast, { via: info.via === 'mqtt' ? 'mqtt' : 'ntfy' }); } catch (e) { /* a listener must not break signaling */ }
+    }
+
     async _seal(cast, data) {
         if (!this.key) await this.init();
         const msgs = signalMessages({ dir: this.out, session: this.session, cast, data, ts: Date.now() + this._clockOffset() });
+        // Known before they go out: the brokers echo them back at once.
+        for (const m of msgs) this.ownIds.push(m.id);
+        if (this.ownIds.length > 512) this.ownIds.splice(0, this.ownIds.length - 512);
+        if (typeof this.onown === 'function') { try { this.onown(); } catch (e) { /* ignore */ } }
         const out = [];
         for (const m of msgs) {
             const env = await seal(this.key, this.topic, m);
@@ -1800,13 +1830,45 @@ function seeThrough(on) {
     try { if (typeof document !== 'undefined') document.documentElement.classList.toggle('otv-native', !!on); } catch (e) { /* ignore */ }
 }
 
+/**
+ * The ids of the receiver messages this TV sent for a session, kept in localStorage: a receiver page opened again for
+ * the same session (the TV app restarted) must not take its own earlier messages (ntfy replays them) for another TV's.
+ */
+function ownIdStore(w, session) {
+    const KEY = 'otv-own-r2c';
+    let ls = null;
+    try { ls = w && w.localStorage ? w.localStorage : null; } catch (e) { ls = null; }
+    let ids = [];
+    try {
+        const v = ls ? JSON.parse(ls.getItem(KEY) || 'null') : null;
+        if (v && v.session === session && Array.isArray(v.ids)) ids = v.ids.filter(x => typeof x === 'string').slice(-512);
+    } catch (e) { ids = []; }
+    return {
+        ids,
+        save() {
+            try { if (ls) ls.setItem(KEY, JSON.stringify({ session, ids: ids.slice(-512) })); } catch (e) { /* storage off */ }
+        },
+    };
+}
+
 export class CastReceiver {
     constructor({
         code, relay, session, ip = '', RTCPeerConnection: PC, fetch: fetchFn, EventSource: ES, WebSocket: WS, brokers, repeatMs,
         offerTimeoutMs = 90000, graceMs = 120000, statsMs = STATS_MS, extraStats = null, onstate, ontrack, onend, window: w, video = null,
-        approve = null, approveMs = 90000, iceServers = null, oncamera = null,
+        approve = null, approveMs = 90000, iceServers = null, oncamera = null, holdMs = HOLD_MS, onconflict = null,
+        onprepare = null,
     } = {}) {
         this._w = w || globalThis;
+        // Two TVs with one code (Office TV 4.9+): another TV's receiver messages for this session (foreign). Before
+        // anything is shown the session ends with 'conflict' on this TV; onconflict() tells the TV app (a new code).
+        this.onconflict = typeof onconflict === 'function' ? onconflict : null;
+        // onprepare(stream, track): the laptop passed the network check but is held (holdMs): the page may attach the
+        // stream hidden and muted, so the first frames of a still screen are not lost; ontrack shows it.
+        this.onprepare = typeof onprepare === 'function' ? onprepare : null;
+        this._holdMs = holdMs;
+        this.shown = false;   // something of the laptop was handed to the screen (ontrack)
+        this.foreign = 0;     // foreign receiver messages seen
+        this._connectedAt = 0;
         // The TV's camera (Office TV 4.4+): sent on the offer's receive-only video line, only while the laptop asks.
         this.oncamera = typeof oncamera === 'function' ? oncamera : null;
         this.camTransceiver = null;
@@ -1883,6 +1945,10 @@ export class CastReceiver {
             fetch: this._fetch, EventSource: this._ES, WebSocket: this._WS, brokers: this._brokers, repeatMs: this._repeatMs,
         });
         this.channel = ch;
+        const own = ownIdStore(this._w, this.session);
+        ch.ownIds = own.ids;
+        ch.onown = () => own.save();
+        ch.onforeign = cast => this._foreign(cast);
         const offers = new Set();
         ch.onsignal = (cast, data, meta) => {
             if (cast === 'offer') {
@@ -1953,6 +2019,7 @@ export class CastReceiver {
     }
 
     _show(stream, track) {
+        this.shown = true;
         if (typeof this.ontrack === 'function') {
             try { this.ontrack(stream, track); } catch (e) { /* ignore */ }
         }
@@ -1964,7 +2031,7 @@ export class CastReceiver {
      * waiting picture is shown. Tries the stats a few times while the pair is not reported yet.
      */
     async _checkNetwork() {
-        if (this.lanChecked || this._lanBusy || this.state === 'ended') return;
+        if (this.lanChecked || this._lanBusy || this._holding || this.state === 'ended') return;
         this._lanBusy = true;
         const pc = this.pc;
         let pair = null;
@@ -1987,12 +2054,49 @@ export class CastReceiver {
             try { allowed = await this._askGuest(pc); } finally { this._asking = false; }
             if (!allowed) return;
         }
+        const held = this._media;
+        if (held && this.onprepare && this._holdMs > 0) {
+            try { this.onprepare(held[0], held[1]); } catch (e) { /* ignore */ }
+        }
+        if (!await this._holdForOtherTv(pc)) return;
         this.lanChecked = true;
         const m = this._media;
         this._media = null;
         if (m) this._show(m[0], m[1]);
         this._helloNative(); // direct video only once the laptop may be shown
         this._helloCamera();
+    }
+
+    /**
+     * Office TV 4.9+: nothing is shown before holdMs after the connection came up, so another TV's answer for this
+     * session (two TVs with one code) ends it first (_foreign). False if the session ended meanwhile.
+     */
+    async _holdForOtherTv(pc) {
+        const left = (this._connectedAt || Date.now()) + this._holdMs - Date.now();
+        if (left > 0) {
+            this._holding = true;
+            try { await new Promise(r => setTimeout(r, left)); } finally { this._holding = false; }
+        }
+        return this.pc === pc && this.state !== 'ended';
+    }
+
+    /**
+     * Another TV sent receiver messages for this session (its 'ready' or answer): two TVs have this code. Before
+     * anything of the laptop is on screen this TV ends with 'conflict' (the laptop is told; the TV app gets a new
+     * code). Once the picture is shown the meeting goes on; the TV app renews the code right after it.
+     */
+    _foreign(cast) {
+        if (this.state === 'ended') return;
+        this.foreign++;
+        if (this._log) this._log('foreign', String(cast || '') + ': another TV answered this session');
+        if (!this.shown) { this.end('conflict'); return; }
+        this._tellConflict();
+    }
+
+    _tellConflict() {
+        if (this._conflictTold || !this.onconflict) return;
+        this._conflictTold = true;
+        try { this.onconflict(); } catch (e) { /* ignore */ }
     }
 
     /**
@@ -2343,6 +2447,7 @@ export class CastReceiver {
         if (s === 'connected' || s === 'completed') {
             clearTimeout(this._graceTimer);
             this._graceTimer = null;
+            if (!this._connectedAt) this._connectedAt = Date.now();
             if (this.state !== 'playing' && this._log) this._log('connected');
             if (this.lanOnly && !this.lanChecked) this._checkNetwork();
             this._set('playing');
@@ -2387,10 +2492,12 @@ export class CastReceiver {
                     dc.send('bye');
                 } catch (e) { /* the relay copy goes */ }
             }
-            if (this.channel && this.pc) bye = this.channel.send('bye', reason).catch(() => {});
+            // A conflict is told even before an offer came: the laptop must not wait for an answer from either TV.
+            if (this.channel && (this.pc || reason === 'conflict')) bye = this.channel.send('bye', reason).catch(() => {});
         }
         this._set('ended', { reason, error: err });
         this.state = 'ended';
+        if (reason === 'conflict') this._tellConflict();
         if (this.pc) { try { this.pc.close(); } catch (e) { /* ignore */ } }
         this.pc = null;
         const ch = this.channel;

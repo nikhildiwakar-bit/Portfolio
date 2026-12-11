@@ -60,7 +60,11 @@ final class CrashLog {
     /** Remembers a non-fatal problem (one line; the same message twice in a row is counted, not repeated). */
     static void note(Context c, String msg) {
         String line = oneLine(msg);
-        Log.w(TAG, line);
+        try {
+            Log.w(TAG, line);
+        } catch (Throwable ignored) {
+            // Logging must never break the caller (and plain-JVM tests have no Android log).
+        }
         if (c == null) return;
         try {
             synchronized (CrashLog.class) {

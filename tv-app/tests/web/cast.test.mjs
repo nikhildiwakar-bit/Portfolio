@@ -199,7 +199,7 @@ test('push-out: a still slide sends a few repeats to flush the TV decoder, then 
         await sharing(sender);
         const receiver = await rx.wait(1);
         await sender.evaluate(() => window.__gdmPoke()); // the next slide, once: the TV has a picture to show
-        await until(() => receiver.evaluate(() => window.__otvCast.state === 'playing' && document.getElementById('video').videoWidth > 0),
+        await until(() => receiver.evaluate(() => window.__otvCast.state === 'playing' && window.__otvCast.shown && document.getElementById('video').videoWidth > 0),
             20000, 'the slide on the TV');
         await sleep(1500); // past the start-up burst; the slide stays still from here on
         const [tx, tvFps] = await Promise.all([measureFps(sender, 'tx'), measureFps(receiver, 'rx')]);
@@ -428,7 +428,8 @@ async function guestAsked(sender, receiver) {
     await receiver.waitForSelector('#guest', { state: 'visible', timeout: 30000 });
     const pin = await text(receiver, '#guestPin');
     assert.match(pin, /^\d{3}$/);
-    assert.equal(await receiver.evaluate(() => document.activeElement.id), 'guestAllow', 'OK on the remote allows');
+    // Office TV 4.9: "Don't allow" has the focus first, so a stray OK on the remote never lets a laptop in.
+    assert.equal(await receiver.evaluate(() => document.activeElement.id), 'guestDeny', 'OK on the remote refuses');
     assert.equal(await receiver.evaluate(() => window.__shown || 0), 0, 'nothing of the laptop is shown before the OK');
     await sender.waitForFunction(() => document.getElementById('liveChip').textContent === 'Waiting', null, { timeout: 10000 });
     assert.match(await text(sender, '#liveLabel'), /^Waiting for Board Room to allow this laptop/);
@@ -466,6 +467,8 @@ test('guest: OK on the TV allows it; the picture plays and the laptop goes live'
     await shareTo(sender, CODE_C);
     const receiver = await rx.wait(1);
     await guestAsked(sender, receiver);
+    await receiver.keyboard.press('ArrowLeft'); // the remote's arrow moves to "Allow"
+    assert.equal(await receiver.evaluate(() => document.activeElement.id), 'guestAllow');
     await receiver.keyboard.press('Enter'); // OK on the remote: the focused "Allow"
     await sharing(sender);
     assert.equal(await text(sender, '#liveChip'), 'Live');

@@ -11,8 +11,8 @@ import java.security.SecureRandom;
 import java.util.Locale;
 
 /**
- * Small settings store: pairing code, TV name, relay URL, the keep-screen-on switch, the phone mirroring secret
- * (TV) and the last TV a phone shared to (phone).
+ * Small settings store: pairing code (and when it is renewed), the TV's permanent id, TV name, relay URL, the
+ * keep-screen-on switch, the phone mirroring secret (TV) and the last TV a phone shared to (phone).
  */
 final class Prefs {
     static final String DEFAULT_RELAY = "https://ntfy.sh";
@@ -49,10 +49,26 @@ final class Prefs {
             case "stopped": why = "the laptop stopped sharing"; break;
             case "message": why = "a problem was shown on the TV"; break;
             case "replaced": why = "another laptop started sharing"; break;
+            case "page-conflict": why = "another TV has the same code (this TV got a new one)"; break;
             default: why = r.startsWith("message: ") ? "the TV showed \"" + r.substring(9) + "\"" : r;
         }
         String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
         return why + " at " + time;
+    }
+
+    /** A laptop was refused because this TV was showing another one (shown on the home screen, for support). */
+    static void castRefused(Context c, String what) {
+        p(c).edit().putString("last_cast_refused", what == null ? "" : what)
+                .putLong("last_cast_refused_at", System.currentTimeMillis()).apply();
+    }
+
+    /** "<what> at 14:32", or null if no laptop was ever refused. */
+    static String castRefusedText(Context c) {
+        String r = p(c).getString("last_cast_refused", null);
+        long at = p(c).getLong("last_cast_refused_at", 0);
+        if (r == null || at == 0) return null;
+        String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
+        return r + " at " + time;
     }
 
     /**
@@ -89,7 +105,8 @@ final class Prefs {
 
     /**
      * The TV's 4-digit code (PROTOCOL.md section 1). Created on first use; a code from an older app version
-     * (10 symbols) is replaced by a 4-digit one.
+     * (10 symbols) is replaced by a 4-digit one. Office TV 4.9+ keeps it across restarts; CodeLifetime says when it
+     * is renewed.
      */
     static synchronized String pairCode(Context c) {
         String raw = p(c).getString("pair_code", null);
@@ -108,6 +125,43 @@ final class Prefs {
         } while (v.equals(old));
         p(c).edit().putString("pair_code", v).apply();
         return v;
+    }
+
+    /** When the code is renewed (CodeLifetime), as saved. */
+    static synchronized CodeLifetime codeLifetime(Context c) {
+        SharedPreferences s = p(c);
+        CodeLifetime l = new CodeLifetime();
+        l.renewAt = s.getLong("code_renew_at", 0);
+        l.conflict = s.getBoolean("code_conflict", false);
+        String m = s.getString("code_meeting", "");
+        l.meetingCode = m == null ? "" : m;
+        return l;
+    }
+
+    static synchronized void saveCodeLifetime(Context c, CodeLifetime l) {
+        p(c).edit().putLong("code_renew_at", l.renewAt).putBoolean("code_conflict", l.conflict)
+                .putString("code_meeting", l.meetingCode).apply();
+    }
+
+    /**
+     * This TV's permanent random id (16 base-36 characters), made once and never renewed (not even with a new code),
+     * in the status object as "tvId": a website can tell two TVs that answer the same code apart.
+     */
+    static synchronized String tvId(Context c) {
+        String v = p(c).getString("tv_id", null);
+        if (v != null && v.matches("[a-z0-9]{16}")) return v;
+        String abc = "0123456789abcdefghijklmnopqrstuvwxyz";
+        StringBuilder b = new StringBuilder(16);
+        for (int i = 0; i < 16; i++) b.append(abc.charAt(RNG.nextInt(abc.length())));
+        v = b.toString();
+        p(c).edit().putString("tv_id", v).apply();
+        return v;
+    }
+
+    /** True once someone gave this TV a name (Rename TV); false while every TV says "Office TV". */
+    static boolean hasCustomName(Context c) {
+        String v = cleanName(p(c).getString("tv_name", null));
+        return v != null && !v.equals(defaultTvName());
     }
 
     /** Name shown to controllers, e.g. "Conference Dahua". Defaults to the TV's maker and model. */
