@@ -106,6 +106,9 @@ public class MainActivity extends Activity {
     private ImageView phoneQr;
     private TextView phoneAddr;
     private String phoneLinkShown;
+    /** Office TV 4.9: "restarted after a problem" banner, the "Last problem" line and the Problem report button. */
+    private TextView restartBanner, problemLine;
+    private Button reportButton;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -136,6 +139,8 @@ public class MainActivity extends Activity {
             page.addView(schoolBadge(36), blp);
         }
         page.addView(header(vw >= 560), fill(0, 0, 0, gap));
+        restartBanner = restartBanner();
+        page.addView(restartBanner, fill(0, 0, 0, gap));
         // Spacers above and below the content: centred on big screens, no gap when the page has to scroll.
         topSpace = new View(this);
         page.addView(topSpace, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -172,6 +177,7 @@ public class MainActivity extends Activity {
 
         bottomSpace = new View(this);
         page.addView(bottomSpace, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        page.addView(problemRow(), fill(ui.dp(4), 0, 0, ui.dp(6)));
         diag = ui.text("", 12, UiKit.MUTED, false);
         diag.setAlpha(0.85f);
         page.addView(diag, fill(ui.dp(4), 0, ui.dp(4), 0));
@@ -568,6 +574,36 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /** Shown after Office TV restarted because its last process ended during a meeting (CrashLog). */
+    private TextView restartBanner() {
+        TextView t = ui.text("", 18, UiKit.WARN, true);
+        t.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12));
+        t.setBackground(ui.rounded(UiKit.CARD, UiKit.WARN, 14, 1.5f));
+        t.setVisibility(View.GONE);
+        return t;
+    }
+
+    /** "Last problem: ..." (problems of the last 7 days) and the Problem report button, above the version line. */
+    private View problemRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        problemLine = ui.text("", 16, UiKit.WARN, false);
+        problemLine.setVisibility(View.INVISIBLE);
+        row.addView(problemLine, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        reportButton = ui.button("Problem report", 14, false, v -> openProblemReport());
+        row.addView(reportButton, wrapMargins(ui.dp(12), 0, 0, 0));
+        return row;
+    }
+
+    private void openProblemReport() {
+        try {
+            startActivity(new Intent(this, ProblemReportActivity.class));
+        } catch (RuntimeException e) {
+            CrashLog.note(this, "Problem report: " + e);
+        }
+    }
+
     // ---------- updating ----------
 
     @Override
@@ -675,8 +711,6 @@ public class MainActivity extends Activity {
         d.append("Android ").append(Build.VERSION.RELEASE).append("  ·  ").append(Build.MANUFACTURER).append(' ')
                 .append(Build.MODEL).append("  ·  Office TV ").append(BuildConfig.VERSION_NAME).append(" (")
                 .append(BuildConfig.FLAVOR).append(")  ·  WebView ").append(wv == null ? "unknown" : wv);
-        String crash = CrashLog.lastLine(this);
-        if (crash != null) d.append("\nLast crash: ").append(crash);
         String lastEnd = Prefs.lastCastEndText(this);
         if (lastEnd != null) d.append("\nLast share ended: ").append(lastEnd);
         String refused = Prefs.castRefusedText(this);
@@ -698,9 +732,24 @@ public class MainActivity extends Activity {
             }
         }
         put(diag, d);
+        refreshProblems(h24);
 
         View f = getCurrentFocus();
         if (f == null || !f.isShown()) focusDefault();
+    }
+
+    /** The banner after a restart and "Last problem" (from memory: no file is read here). */
+    private void refreshProblems(boolean h24) {
+        long restartAt = CrashLog.restartedAfterProblemAt();
+        if (restartAt != 0) {
+            String at = new SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", Locale.ENGLISH).format(new Date(restartAt));
+            put(restartBanner, "Office TV restarted after a problem at " + at + ". Share again from the "
+                    + CrashLog.restartedKind() + ".");
+        }
+        restartBanner.setVisibility(restartAt != 0 ? View.VISIBLE : View.GONE);
+        String problem = CrashLog.lastProblemLine(this);
+        put(problemLine, problem == null ? "" : "Last problem: " + problem);
+        problemLine.setVisibility(problem == null ? View.INVISIBLE : View.VISIBLE);
     }
 
     private boolean needsAllow() {

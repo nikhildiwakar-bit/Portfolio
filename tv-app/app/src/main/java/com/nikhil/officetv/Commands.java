@@ -181,7 +181,17 @@ final class Commands implements RelayClient.Handler {
         // permanent id (never renewed): two TVs answering one code differ in it. Older websites ignore both.
         o.put("busy", CastActivity.liveBlocking() || PhoneServer.current() != null);
         o.put("tvId", Prefs.tvId(c));
+        putProblems(o, c);
         return o;
+    }
+
+    /**
+     * Office TV 4.9 (additive): "lastProblem" = "2026-12-11 11:47 renderer-killed" ("" if none, at most 160 chars) and
+     * "problems7d" = problems in the last 7 days (the TV's Problem report has the details).
+     */
+    static void putProblems(JSONObject o, Context c) throws JSONException {
+        o.put("lastProblem", CrashLog.lastProblemStatus(c));
+        o.put("problems7d", CrashLog.problems7d(c));
     }
 
     private static JSONObject withData(JSONObject result, JSONObject data) throws JSONException {

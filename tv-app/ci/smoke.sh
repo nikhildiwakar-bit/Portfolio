@@ -394,6 +394,56 @@ if [ "$RELAY_UP" = 1 ]; then
     fi
 fi
 
+# ---------------------------------------------------------------- Office TV 4.9: diagnostics (Problem report)
+# report_has <text>: the debug API's Problem report contains the text.
+report_has() { [ "$(http GET /api/report)" = 200 ] && grep -qF "$1" "$HTTP_BODY"; }
+if [ "$SDK" -ge 23 ]; then
+    # Android's "running low" memory signal becomes a note (once per level per 10 min).
+    S am send-trim-memory "$PKG" RUNNING_LOW > "$OUT/trim-memory.txt"
+    if wait_until 10 report_has 'Memory low (RUNNING_LOW)'; then pass "am send-trim-memory -> 'Memory low' note in the Problem report"
+    else warn "no 'Memory low' note after am send-trim-memory ($(head -c 200 "$OUT/trim-memory.txt" | tr '\n' ' '))"; fi
+fi
+if [ "$EXPECT_OPEN" = 1 ] && [ "$WEBVIEW_OK" = true ]; then
+    # kill -9 during a share: after the restart the TV says so (status, Problem report, home screen banner).
+    go_home >/dev/null
+    K1=$(new_session)
+    api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$K1\"}}" cast-start-kill
+    if [ "$CMD_OK" = true ] && wait_until 15 resumed_is_cast; then
+        sleep 3 # the meeting breadcrumb is written off the main thread
+        old=$OTV_PID
+        pid=$(app_pids | head -n 1)
+        [ -n "$pid" ] && S run-as "$PKG" kill -9 "$pid" >/dev/null
+        if [ -n "$pid" ] && wait_until 10 eval '! app_pids | grep -qx "$pid"'; then
+            if wait_otv 60 "$old" && forward "$PORT" && wait_until 20 server_up; then
+                if wait_until 20 eval 'case "$(status_field lastProblem)" in *unexpected*) true ;; *) false ;; esac'; then
+                    pass "after kill -9 during a share: status lastProblem=$(status_field lastProblem), problems7d=$(status_field problems7d)"
+                else
+                    fail "after kill -9 during a share: status lastProblem is '$(status_field lastProblem)' (expected '... unexpected')"
+                fi
+                if report_has 'Stopped unexpectedly during a meeting'; then
+                    if grep -qF "$K1" "$HTTP_BODY"; then fail "Problem report contains the session id"; else pass "Problem report lists the unexpected stop (no session id)"; fi
+                else
+                    fail "Problem report has no 'Stopped unexpectedly during a meeting' entry"
+                fi
+                if wait_until 20 resumed_is_main && sleep 6 && ui_dump restart \
+                    && ! ui_check "$OUT/ui-restart.xml" "Office TV restarted after a problem" | grep -q missing; then
+                    pass "home screen in front with 'Office TV restarted after a problem'"
+                else
+                    warn "restart banner not seen (resumed: ${RESUMED:-nothing}; needs the one-time setup on Android 10+)"
+                fi
+                screenshot 05-after-problem
+                save_env
+            else
+                warn "background service did not come back within 60 s after kill -9 during a share; diagnostics not checked"
+            fi
+        else
+            warn "could not kill the app process during a share (run-as); diagnostics not checked"
+        fi
+    else
+        warn "share for the kill test did not open: ok=$CMD_OK \"$CMD_MSG\""
+    fi
+fi
+
 # ---------------------------------------------------------------- keep screen on
 if [ "$(status_field keepAwake)" = true ]; then pass "keep screen on is the default"; else fail "status.keepAwake is not true by default"; fi
 if S dumpsys power | grep -i 'officetv' | grep -qi 'wake'; then pass "screen wake lock held"; else warn "no officetv wake lock in 'dumpsys power'"; fi

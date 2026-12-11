@@ -83,8 +83,9 @@ The row disappears once it is done. Without it, sharing still works while the Of
 - **New TV code** (asks first): laptops that saved the old code need the new one, and phones must scan the
   new QR code (a connected phone is disconnected). Use it if the code was
   shared with someone who should no longer use this TV.
-- A small line at the bottom with the Android, model, app and WebView versions and the last crash, if any, why
-  the last share ended, and when a laptop was last refused because the TV was busy (for support).
+- A small line at the bottom with the Android, model, app and WebView versions, why the last share ended, and
+  when a laptop was last refused because the TV was busy (for support). Above it, in yellow, **Last problem**
+  (the last 7 days, if any) and the **Problem report** button (below).
 
 Office TV starts by itself when the TV powers on or the app is updated, and keeps running in the background.
 To make sure it is what the TV shows after every power-on, see the next section.
@@ -161,6 +162,37 @@ and brings Office TV back (at most 3 times). It never switches a TV on, never op
 mirroring, and stays away after **Other TV apps** until the TV is switched off and on again. The home screen's
 bottom line and the status (`autoOpen`, `homeApp`) show the last result. **Home** during a screen share leaves
 the share (it ends at once or within 30 seconds); Office TV never does that by itself.
+
+## Problem report (Office TV 4.9)
+
+When Office TV "crashed" or a share stopped by itself, the TV keeps a record of it. On the home screen:
+
+- **Office TV restarted after a problem at HH:MM. Share again from the laptop.** (yellow box at the top): the
+  app stopped during a meeting and started again. Press **Share** again on the laptop.
+- **Last problem: <day time> · <what happened>** (yellow, bottom): the last problem of the last 7 days.
+- **Problem report** (button, bottom right; with the remote: Down until it is selected, then OK). It shows the
+  TV (model, Android, app, WebView, memory), the problems, the last 5 meetings (how long, laptop or phone,
+  WebRTC or direct video, why each ended), Android's own exit reasons (Android 11+: crash, native crash, not
+  responding, low memory, web engine update), the last crash and the notes. Down scrolls the text.
+
+**Send it to the developer:** scan the QR code on the Problem report with a phone camera and share the text
+it shows (WhatsApp or e-mail), or take a photo of the screen. The QR code is a compressed copy of the report
+(`OTVR1:` + base64url of zlib-deflated text, at most 1200 characters; the oldest notes are left out first when
+it is too long). It never contains the TV code, the phone QR code's secret or session ids. To read it:
+
+```
+python3 -c "import sys,base64,zlib; s=sys.argv[1].split(':',1)[1]; print(zlib.decompress(base64.urlsafe_b64decode(s+'='*(-len(s)%4))).decode())" 'OTVR1:...'
+```
+
+**Clear** (asks first) deletes the record on this TV. The laptop sees the same in two status fields
+(`lastProblem`, `problems7d`; PROTOCOL.md section 5) once the website shows them.
+
+What the kinds mean: `unexpected` (Office TV stopped during a meeting: killed by Android, a native crash, or the
+web engine taking the app with it; Android 11+ adds its reason), `tv-restarted` (the TV restarted or lost power
+during a meeting), `renderer-crashed` / `renderer-killed` (the TV's web engine crashed or was closed by Android
+for memory; the TV shows "The TV's web engine stopped. Press Share again on the laptop." for 20 s), `crash`
+(Java crash, details under Last crash), `native-crash`, `anr` (not responding; the main thread's stack is under
+Last crash), `low-memory`, `webview-update`, `killed`.
 
 ## Troubleshooting
 
@@ -276,6 +308,19 @@ meeting replaced. Update every TV.
 - A service restart while the TV is in standby (power back at night) no longer switches the screen on.
 - Automatic openings keep the TV code (they no longer look like an opening from the launcher).
 
+## Office TV 4.9 changes (crash diagnostics, recovery)
+
+- **Problem report** on the home screen with a QR code for the developer, **Last problem** line, and a banner
+  after Office TV restarted during a meeting (see "Problem report" above). Office TV comes back to the front by
+  itself after such a restart when the TV screen is on (Android 10+: after the one-time setup).
+- Status fields `lastProblem` and `problems7d` (additive).
+- When the TV's web engine stops during a share, the TV says so for 20 s and the app keeps running.
+- Another app on top of a share (a panel's side menu, an input overlay) now ends it after 2 minutes instead
+  of 30 s. With the TV screen off it is still 10 minutes.
+- No long waits on the app's main thread (decoder stops, log writes), so the picture does not freeze; direct
+  video goes back to the WebRTC picture when the TV's decoder shows nothing for 3 s or cannot take a frame
+  3 times.
+
 ## Office TV 4.8 changes (alerts on the sending device)
 
 - When the TV stops showing a laptop, the laptop page says why and sends a notification (allow
@@ -366,8 +411,9 @@ meeting replaced. Update every TV.
     a decision table), and the phone mirroring handshake, framing, CONFIG,
     AUDIO_CONFIG and AUDIO, Annex-B, QR link and a TCP loopback session
     (`tests/jvm/mirror/MirrorProtocolTest.java`), two TVs on one code (`tests/jvm/ProbeTest.java`: the code check
-    and passive detection), the busy decision (`CommandsTest`) and when the code is renewed
-    (`tests/jvm/app/CodeLifetimeTest.java`). Needs the org.json,
+    and passive detection), the busy decision (`CommandsTest`), when the code is renewed
+    (`tests/jvm/app/CodeLifetimeTest.java`) and the 4.9 diagnostics (`tests/jvm/app/CrashLogTest.java`:
+    meeting breadcrumb, unclean end, the report without secrets, the QR copy). Needs the org.json,
     android-all and ZXing core jars (see the script header).
   - `node --test tests/node/` and `node --test tests/web/` test the website.
 - Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, both flavors):

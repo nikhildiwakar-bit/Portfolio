@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <pre>
  *   OTV_TEST port=8080 token=&lt;hex&gt; code=&lt;pairing code&gt;   (logged again whenever the code changes)
  *   GET  /api/status   (header X-Token)      status object + relay state + cast state
+ *   GET  /api/report                         the Problem report text and its QR code text (Office TV 4.9)
  *   POST /api/cmd      {"cmd":..,"args":{}}  runs a command exactly like one that came through the relay
  *   POST /api/tone?ms=8000                   plays a 440 Hz test tone (USAGE_MEDIA) for that long (ms=0 stops
  *                                            it), for the phone sound test (tv-app/ci/phone-smoke.sh)
@@ -171,6 +172,9 @@ final class DebugHooks {
             } else if (method.equals("GET") && route.equals("/api/status")) {
                 status = 200;
                 out = status();
+            } else if (method.equals("GET") && route.equals("/api/report")) {
+                status = 200;
+                out = report();
             } else if (method.equals("POST") && route.equals("/api/tone")) {
                 status = 200;
                 out = tone(queryInt(path, "ms", 3000));
@@ -214,6 +218,19 @@ final class DebugHooks {
         s.put("resumed", OfficeTvApp.resumed());
         s.put("leftOnPurpose", AutoOpen.hasLeftOnPurpose());
         return s;
+    }
+
+    /** Office TV 4.9: the Problem report as the TV screen shows it, and its QR code text (CrashLog). */
+    private static JSONObject report() throws Exception {
+        CrashLog.flush(2000);
+        String r = CrashLog.report(app);
+        JSONObject o = Actions.result(true, "Problem report.");
+        o.put("report", r);
+        o.put("compact", CrashLog.compact(r));
+        o.put("lastProblem", CrashLog.lastProblemStatus(app));
+        o.put("problems7d", CrashLog.problems7d(app));
+        o.put("restartedAt", CrashLog.restartedAfterProblemAt());
+        return o;
     }
 
     /** Starts a test tone on its own thread and answers at once (ms 0: stops the tone playing). */

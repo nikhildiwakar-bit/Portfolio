@@ -138,6 +138,11 @@ Status object:
 | `phoneConnected` | A phone is connected right now. |
 | `busy` | 4.9+: a laptop meeting is live (§8: another laptop's `cast start` is refused) or a phone is mirroring. |
 | `tvId` | 4.9+: this TV's permanent random id (16 chars `[a-z0-9]`, made once, never renewed, not even with a new code). Two TVs that answer one code have different ids. |
+| `lastProblem` | 4.9+: the last problem recorded on the TV, `"yyyy-MM-dd HH:mm <kind>"` in the TV's local time (at most 160 chars), `""` if none. Kinds: `unexpected`, `tv-restarted`, `renderer-crashed`, `renderer-killed`, `crash`, `native-crash`, `anr`, `low-memory`, `webview-update`, `killed` (README, "Problem report"). |
+| `problems7d` | 4.9+: number of problems in the last 7 days (int). The details are on the TV's Problem report. |
+
+Both fields are additive: older websites ignore them, older apps never send them. They never contain the TV code,
+the phone secret or session ids.
 
 ## 6. Relay usage
 
@@ -331,7 +336,8 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   `sender=audio on rate=<hz> ch=<n>` or `sender=audio off reason=<api|permission|error …>` (phone role).
 - A JSON API on **127.0.0.1 only** (port 8080–8090; reach it with `adb forward`), header `X-Token: <t>`:
   `GET /api/status` (status object + `code`, `relay`, `relayDetail`, `castSession`, `castState` and `castLive` (4.9+),
-  `canOpenFromBackground`, `inForeground`, 4.9: `resumed`, `leftOnPurpose`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
+  `canOpenFromBackground`, `inForeground`, 4.9: `resumed`, `leftOnPurpose`), `GET /api/report` (4.9: the Problem report text, its QR text
+  `compact`, `lastProblem`, `problems7d`, `restartedAt`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
   exactly like one that came through the relay, and `POST /api/tone?ms=<n>`, which plays a 440 Hz test tone
   (stereo 48 kHz 16-bit, amplitude 12000, `USAGE_MEDIA`, capture allowed) for up to 30 s on its own thread
   (`ms=0` stops it; a new tone replaces the one playing) and logs `tone=start|done|replaced|error`.

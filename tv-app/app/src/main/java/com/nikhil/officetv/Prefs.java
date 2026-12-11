@@ -28,14 +28,21 @@ final class Prefs {
 
     /** Why the last screen share on this TV ended, and when (shown on the home screen). */
     static void lastCastEnd(Context c, String reason) {
+        lastCastEnd(c, reason, System.currentTimeMillis());
+    }
+
+    /** Office TV 4.9: the same with the time it ended (a share found at the next start ended earlier). */
+    static void lastCastEnd(Context c, String reason, long at) {
         p(c).edit().putString("last_cast_end", reason == null ? "" : reason)
-                .putLong("last_cast_end_at", System.currentTimeMillis()).apply();
+                .putLong("last_cast_end_at", at).apply();
     }
 
     /** "<plain reason> at 14:32", or null if no share has ended yet. */
     static String lastCastEndText(Context c) {
-        String r = p(c).getString("last_cast_end", null);
-        long at = p(c).getLong("last_cast_end_at", 0);
+        return lastCastEndText(p(c).getString("last_cast_end", null), p(c).getLong("last_cast_end_at", 0));
+    }
+
+    static String lastCastEndText(String r, long at) {
         if (r == null || at == 0) return null;
         String why;
         switch (r) {
@@ -50,6 +57,10 @@ final class Prefs {
             case "message": why = "a problem was shown on the TV"; break;
             case "replaced": why = "another laptop started sharing"; break;
             case "page-conflict": why = "another TV has the same code (this TV got a new one)"; break;
+            case "unexpected": why = "Office TV stopped unexpectedly during the share (see Problem report)"; break;
+            case "tv-restarted": why = "the TV restarted or lost power during the share"; break;
+            case "renderer-crashed": why = "the TV's web engine crashed"; break;
+            case "renderer-killed": why = "Android closed the TV's web engine (low memory)"; break;
             default: why = r.startsWith("message: ") ? "the TV showed \"" + r.substring(9) + "\"" : r;
         }
         String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
@@ -69,6 +80,15 @@ final class Prefs {
         if (r == null || at == 0) return null;
         String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
         return r + " at " + time;
+    }
+
+    /** Office TV 4.9: the newest Android exit reason already recorded (CrashLog, Android 11+). */
+    static long exitSeenAt(Context c) {
+        return p(c).getLong("exit_seen_at", 0);
+    }
+
+    static void setExitSeenAt(Context c, long at) {
+        p(c).edit().putLong("exit_seen_at", at).apply();
     }
 
     /**

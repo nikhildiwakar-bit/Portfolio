@@ -99,6 +99,12 @@
             android:launchMode="singleTask"
             android:theme="@style/OfficeTv.Cast" />
 
+        <!-- TV, Office TV 4.9: the Problem report (home screen), with a QR code of a compact copy. -->
+        <activity
+            android:name=".ProblemReportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
         <!-- Phone: opened by scanning the TV's QR code (or from the launcher on a phone). -->
         <activity
             android:name=".PhoneSendActivity"

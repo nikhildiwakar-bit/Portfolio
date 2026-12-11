@@ -33,9 +33,14 @@ final class Qr {
 
     /** Black-on-white QR code, one pixel per module plus a 2-module quiet zone (scale it without filtering). */
     static Bitmap bitmap(String text) {
+        return bitmap(text, ErrorCorrectionLevel.M);
+    }
+
+    /** The same with another error correction level (L: the most text, for the Problem report's QR code). */
+    static Bitmap bitmap(String text, ErrorCorrectionLevel ecc) {
         try {
             Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
-            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ecc);
             hints.put(EncodeHintType.MARGIN, 2);
             hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
             BitMatrix m = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints);
