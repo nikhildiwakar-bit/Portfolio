@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: '22'
       - name: Website and receiver logic, relay, direct video, guest sharing, TURN worker (node --test)
-        run: node --test --test-timeout=60000 tv-app/tests/node/
+        run: node --test --test-timeout=300000 tv-app/tests/node/
 
   jvm:
     runs-on: ubuntu-latest

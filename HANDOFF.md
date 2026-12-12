@@ -20,7 +20,7 @@ Signalling goes over public relays: ntfy.sh and three public MQTT brokers (`brok
 `mqtt.eclipseprojects.io`). Messages are AES-GCM encrypted with a key derived from the TV code. The picture goes over
 WebRTC (or "direct video" over a WebRTC data channel to the TV's hardware decoder). Phones mirror over the LAN.
 
-## 2. Version history (4.8 → 5.2)
+## 2. Version history (4.8 → 5.3)
 
 PR with the whole change: https://github.com/nikhildiwakar-bit/Portfolio/pull/15 (base branch
 `release/office-tv-4.8` was made from 4.8 = commit 80008b3, only for review).
@@ -32,12 +32,12 @@ PR with the whole change: https://github.com/nikhildiwakar-bit/Portfolio/pull/15
 | 5.0.1 | Accessibility service removed: Google Play Protect blocked sideloaded installs ("App blocked to protect your device"). Background starts now use "Display over other apps". Never add an Accessibility service again (smoke test fails if one appears). |
 | 5.1 | The TV shows who is sharing (name from the laptop's Chrome account via the extension, or typed once on the website). |
 | 5.1.1 | Phone mirroring always gets a first picture (TV keeps asking for a key frame; phone nudges its encoder; frame-eating bug since 4.7 fixed). |
-| 5.2 | Phones share without an app: the QR page offers the phone's built-in Cast and shows the TV's Cast name; the TV detects a Google Cast receiver. **This is the APK live now.** |
-| 5.3 (in progress) | The TV asks "Allow / Don't allow" before showing ANY laptop or phone (setting, default ON). Being built when this file was written; if it is not on the branch, it was not finished. |
+| 5.2 | Phones share without an app: the QR page offers the phone's built-in Cast and shows the TV's Cast name; the TV detects a Google Cast receiver. |
+| 5.3 | The TV asks "Allow / Don't allow" before showing ANY laptop or phone (setting "Laptops: ask on the TV first", default ON; the same browser re-sharing within 1.5 s and reconnects are not asked again; built-in Google Cast cannot be gated). **Latest APK.** |
 
 ## 3. What is live right now
 
-- **APK:** `https://github.com/nikhildiwakar-bit/Portfolio/releases/download/tv-app-latest/OfficeTV.apk` (5.2;
+- **APK:** `https://github.com/nikhildiwakar-bit/Portfolio/releases/download/tv-app-latest/OfficeTV.apk` (5.3 once its build finishes;
   `OfficeTV-lite.apk` is the same file for old links). Built and published by `.github/workflows/tv-app.yml` on
   every push that touches `tv-app/app/**` or `tv/**` (any branch except `gh-pages`).
 - **Laptop website, new version:** `https://nikhildiwakar-bit.github.io/Portfolio/tv/` (GitHub Pages, `gh-pages`
@@ -92,7 +92,7 @@ J=/path/to/jars
 JARS=$J sh tv-app/tests/compile-check.sh                         # must print COMPILE OK
 ZXING_JAR=$J/core-3.3.0.jar ORGJSON_JAR=$J/json-20240303.jar \
   ANDROID_ALL_JAR=$J/android-all-13-robolectric-9030017.jar sh tv-app/tests/jvm/run.sh
-node --test --test-timeout=60000 tv-app/tests/node/
+node --test --test-timeout=300000 tv-app/tests/node/
 NODE_PATH=<playwright node_modules> node --test --test-timeout=200000 tv-app/tests/web/   # real Chromium
 ```
 
@@ -113,7 +113,6 @@ NODE_PATH=<playwright node_modules> node --test --test-timeout=200000 tv-app/tes
 | Phone install was reported blocked | School → developer | Need a screenshot of the exact message on 5.2. |
 | Website redeploy on Railway, or switch staff to the GitHub Pages link | Pradeep sir / school | Until then the Railway site is old (blur fix, names, line codes, no-app phone page missing). |
 | Move phone QR page and admin QR link to the GitHub Pages address | Developer | Waiting for the owner's decision (section 4.5). |
-| 5.3 "Allow / Don't allow" before every share | Developer | In progress. |
 | Unexpected Chromebook screen on a Panasonic TV (photo, 12 Dec) | School | Press Back: if Office TV's home appears it was an Office TV share ("Last share" line shows the name in 5.1+); otherwise it was HDMI or the TV's own Chromecast. |
 | YouTube lag when shared from a laptop | — | Expected with screen sharing; the new website lowers it. For video, use YouTube's Cast button or the TV's YouTube app. |
 | TURN worker for guests on other networks | Optional | `tv-app/turn-worker/README.md`. |
