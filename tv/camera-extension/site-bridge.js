@@ -5,7 +5,7 @@
     'use strict';
     const ORIGIN = location.origin;
     // Only the Office TV website (manifest.json runs this script nowhere else) may learn Chrome's account e-mail.
-    const OFFICE_TV = /^(https:\/\/fs-office-tv\.up\.railway\.app|https?:\/\/localhost(:\d{1,5})?)$/;
+    const OFFICE_TV = /^(https:\/\/fs-office-tv\.up\.railway\.app|https:\/\/nikhildiwakar-bit\.github\.io|https?:\/\/localhost(:\d{1,5})?)$/;
     const TRUSTED = OFFICE_TV.test(ORIGIN);
     let port = null;
     // <html data-otv-camera-ext="1">: the page shows how to pick the camera instead of how to get the extension.
