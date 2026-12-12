@@ -12,14 +12,10 @@ package com.nikhil.officetv.sos;
 public final class SosKeys {
     private SosKeys() {}
 
-    /**
-     * PLACEHOLDER. Generated with sos-keys.mjs generate; its private half was thrown away, so no phone can sign for
-     * it: SOS does nothing until the lead replaces this with the school's real public key (X.509 / SubjectPublicKeyInfo
-     * DER, base64url or standard base64).
-     */
+    /** The school's SOS public key (X.509 / SubjectPublicKeyInfo DER, base64url). School id e043f6942710e8e0. */
     public static final String PUBLIC_KEY =
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgthiYSokZis6vl9o58bvnP85XNO5P2CEEUItH9ASCJJNslYbWpXqmrVt6KChisclvipSJZzXKNGbllkszxHOTg";
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzSQxiY0ceQaJGwAitLlDOPjma03I6wtLNbhhbL50iJHBE3YSptr8jolZQMEC3jo2O1oGO0pZDCgSzdHszbTzqA";
 
-    /** True while {@link #PUBLIC_KEY} is the placeholder above (admin phones then say SOS is not set up). */
-    public static final boolean PLACEHOLDER = true;
+    /** Was true while {@link #PUBLIC_KEY} was a placeholder (admin phones then say SOS is not set up). */
+    public static final boolean PLACEHOLDER = false;
 }
