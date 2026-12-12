@@ -11,7 +11,7 @@ const meetings = new Set(); // ports
 const calls = new Map();    // id -> {site, meeting}
 const ID = /^[a-z0-9]{8,40}$/;
 /** The Office TV website (the same pages manifest.json gives site-bridge.js). */
-const OFFICE_TV = /^(https:\/\/fs-office-tv\.up\.railway\.app|https?:\/\/localhost(:\d{1,5})?)$/;
+const OFFICE_TV = /^(https:\/\/fs-office-tv\.up\.railway\.app|https:\/\/nikhildiwakar-bit\.github\.io|https?:\/\/localhost(:\d{1,5})?)$/;
 const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]+$/;
 
 /** The origin of the page a port came from ('' if unknown). */

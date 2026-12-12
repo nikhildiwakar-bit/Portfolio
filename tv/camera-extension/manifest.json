@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Office TV Helper",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Office TV: shows your name on the TV when you share your screen, and lets Google Meet, Zoom and Teams use the TV's camera.",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -20,7 +20,8 @@
         "https://teams.live.com/*",
         "https://teams.cloud.microsoft/*",
         "https://fs-office-tv.up.railway.app/camera-test.html*",
-        "*://localhost/*camera-test.html*"
+        "*://localhost/*camera-test.html*",
+        "https://nikhildiwakar-bit.github.io/Portfolio/tv/camera-test.html*"
       ],
       "js": [
         "meeting-page.js"
@@ -37,7 +38,8 @@
         "https://teams.live.com/*",
         "https://teams.cloud.microsoft/*",
         "https://fs-office-tv.up.railway.app/camera-test.html*",
-        "*://localhost/*camera-test.html*"
+        "*://localhost/*camera-test.html*",
+        "https://nikhildiwakar-bit.github.io/Portfolio/tv/camera-test.html*"
       ],
       "js": [
         "meeting-bridge.js"
@@ -48,11 +50,13 @@
     {
       "matches": [
         "https://fs-office-tv.up.railway.app/*",
-        "*://localhost/*"
+        "*://localhost/*",
+        "https://nikhildiwakar-bit.github.io/Portfolio/tv/*"
       ],
       "exclude_matches": [
         "https://fs-office-tv.up.railway.app/camera-test.html*",
-        "*://localhost/*camera-test.html*"
+        "*://localhost/*camera-test.html*",
+        "https://nikhildiwakar-bit.github.io/Portfolio/tv/camera-test.html*"
       ],
       "js": [
         "site-bridge.js"
