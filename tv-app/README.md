@@ -421,6 +421,16 @@ chrome://extensions, turn on **Developer mode**, **Load unpacked**.
 sharing"). The name appears once the updated website is deployed (it sends the name with "Share"). The extension can be
 installed at any time; with today's website it is simply not asked.
 
+## Office TV 5.1.1 changes
+
+- **Phone mirroring always shows a picture.** A phone whose screen was still when sharing started could leave the TV on
+  "Connecting to the phone…" for good (the phone's screen capture only delivers a frame when the screen changes, and
+  the TV only asked for a key frame once it had one). Now the phone makes its screen capture draw a frame when its
+  encoder stays silent, resends its last key frame when the TV asks, and the TV keeps asking every second until the
+  first picture shows (PROTOCOL.md section 10, "First picture"). Also fixed: the TV could throw away the phone's first
+  key frame when it came together with the video settings. The TV's waiting screen has moving dots.
+- Works with every older phone and TV (no new messages). JVM test `tests/jvm/mirror/KeyFramePolicyTest.java`.
+
 ## Office TV 5.1 changes
 
 - **Who is sharing** on the TV (section above; PROTOCOL.md section 13). `cast start` takes an optional `presenter`

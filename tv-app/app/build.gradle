@@ -10,8 +10,8 @@ android {
         applicationId 'com.nikhil.officetv'
         minSdk 21
         targetSdk 33
-        versionCode 33
-        versionName '5.1'
+        versionCode 34
+        versionName '5.1.1'
     }
 
     // One shared key so every new build installs as an update over the old one.

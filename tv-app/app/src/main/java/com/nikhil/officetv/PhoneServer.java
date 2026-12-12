@@ -416,6 +416,18 @@ final class PhoneServer {
             return config;
         }
 
+        /**
+         * The phone's CONFIG, waiting at most ms for it (null if none came). Unlike poll(), it takes no frame: before
+         * 5.1.1 the decoder waited with poll(), which could take (and lose) the first key frame when it arrived together
+         * with the CONFIG.
+         */
+        MirrorProtocol.Config awaitConfig(long ms) throws InterruptedException {
+            synchronized (this) {
+                if (config == null && !ended && ms > 0) wait(ms);
+                return config;
+            }
+        }
+
         synchronized int configSeq() {
             return configSeq;
         }

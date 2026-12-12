@@ -30,6 +30,7 @@ import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
 
+import com.nikhil.officetv.mirror.KeyFramePolicy;
 import com.nikhil.officetv.mirror.MirrorProtocol;
 
 import java.io.BufferedInputStream;
@@ -145,6 +146,10 @@ public class PhoneSendService extends Service {
     private final Sender sender = new Sender();
     private DisplayManager.DisplayListener displayListener;
     private MediaProjection.Callback projectionCallback;
+    /** 5.1.1: when to resend the last key frame or make the screen draw a frame (the TV must get a picture). */
+    private final KeyFramePolicy.Sender keyPolicy = new KeyFramePolicy.Sender(SystemClock.elapsedRealtime());
+    /** How often the worker checks keyPolicy (nudges the virtual display when the encoder needs an input frame). */
+    private static final long KEY_TICK_MS = 250;
 
     @Override
     public void onCreate() {
@@ -313,7 +318,7 @@ public class PhoneSendService extends Service {
                 MirrorProtocol.Message m = MirrorProtocol.readMessage(in);
                 if (m.type == MirrorProtocol.T_KEYREQ) {
                     Encoder e = encoder;
-                    if (e != null) e.requestKeyFrame();
+                    if (e != null) e.onKeyRequest();
                 } else if (m.type == MirrorProtocol.T_CAPS) {
                     synchronized (capsLock) {
                         tvCaps = MirrorProtocol.capsFlags(m.payload);
@@ -340,11 +345,38 @@ public class PhoneSendService extends Service {
     private void startCapture() throws IOException {
         int[] geo = screen();
         Encoder e = new Encoder(geo[0], geo[1], geo[2], geo[3]);
+        keyPolicy.restart(SystemClock.elapsedRealtime());
         encoder = e;
         display = projection.createVirtualDisplay("Office TV", e.width, e.height, geo[4],
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, e.surface, null, null);
         if (display == null) throw new IOException("no virtual display");
         e.startDrain();
+        Handler w = work;
+        if (w != null) w.postDelayed(this::keyTick, KEY_TICK_MS);
+    }
+
+    /**
+     * 5.1.1 (worker thread, every KEY_TICK_MS): the encoder has put out nothing since it started, or the TV waits for a
+     * key frame and the encoder is silent. A still screen gives the encoder no frame (the VirtualDisplay draws only
+     * when the screen changes), so the display's surface goes off and on again: Android then draws the screen into it
+     * once, and the encoder makes a key frame of it (with SPS/PPS, so the TV gets its CONFIG).
+     */
+    private void keyTick() {
+        if (!running) return;
+        Encoder e = encoder;
+        VirtualDisplay vd = display;
+        if (e != null && vd != null && (keyPolicy.tick(SystemClock.elapsedRealtime()) & KeyFramePolicy.Sender.NUDGE) != 0) {
+            try {
+                vd.setSurface(null);
+                vd.setSurface(e.surface);
+            } catch (RuntimeException ex) {
+                CrashLog.note(this, "Phone display nudge: " + ex);
+            }
+            e.requestKeyFrame();
+            DebugHooks.event("sender=nudge n=" + keyPolicy.nudges() + (e.configSent ? "" : " (no output yet)"));
+        }
+        Handler w = work;
+        if (w != null && running) w.postDelayed(this::keyTick, KEY_TICK_MS);
     }
 
     /** Rotation or resolution change: new encoder, same VirtualDisplay (Android 14 allows only one). */
@@ -361,6 +393,7 @@ public class PhoneSendService extends Service {
             return;
         }
         if (old != null) old.retire();
+        keyPolicy.restart(SystemClock.elapsedRealtime());
         encoder = e;
         try {
             display.resize(e.width, e.height, geo[4]);
@@ -425,7 +458,9 @@ public class PhoneSendService extends Service {
         final Surface surface;
         private volatile boolean retired;
         private Thread drain;
-        private boolean configSent;
+        private volatile boolean configSent;
+        /** 5.1.1: the last key frame {data, pts}; sent again when the TV asks and nothing came after it. */
+        private volatile Object[] lastKey;
 
         Encoder(int srcW, int srcH, int unused, int rotation) throws IOException {
             this.srcW = srcW;
@@ -504,6 +539,19 @@ public class PhoneSendService extends Service {
             drain.start();
         }
 
+        /** The TV asked for a key frame: the current one at once if nothing came after it, and a new one. */
+        void onKeyRequest() {
+            // Under this lock with the drain thread: no newer frame can slip in between the check and the resend.
+            synchronized (this) {
+                int a = keyPolicy.onKeyRequest(SystemClock.elapsedRealtime());
+                Object[] k = lastKey;
+                if ((a & KeyFramePolicy.Sender.RESEND) != 0 && k != null && !retired) {
+                    sender.frame(true, (Long) k[1], (byte[]) k[0]);
+                }
+            }
+            requestKeyFrame();
+        }
+
         void requestKeyFrame() {
             try {
                 Bundle b = new Bundle();
@@ -554,12 +602,19 @@ public class PhoneSendService extends Service {
                         if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                             byte[][] sp = MirrorProtocol.spsPps(buf, 0, len);
                             sender.config(new MirrorProtocol.Config(width, height, rotation, 0, sp[0], sp[1]).encode());
+                            if (!configSent) DebugHooks.event("sender=config " + width + "x" + height);
                             configSent = true;
                         } else if (configSent) {
                             boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                             byte[] data = new byte[len];
                             System.arraycopy(buf, 0, data, 0, len);
-                            if (sender.frame(key, info.presentationTimeUs, data)) requestKeyFrame();
+                            boolean behind;
+                            synchronized (this) {
+                                if (key) lastKey = new Object[] {data, info.presentationTimeUs};
+                                keyPolicy.onOutput(SystemClock.elapsedRealtime(), key);
+                                behind = sender.frame(key, info.presentationTimeUs, data);
+                            }
+                            if (behind) requestKeyFrame();
                         }
                     }
                     codec.releaseOutputBuffer(i, false);

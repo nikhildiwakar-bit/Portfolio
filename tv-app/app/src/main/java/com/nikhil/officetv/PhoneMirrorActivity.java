@@ -22,6 +22,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.nikhil.officetv.mirror.KeyFramePolicy;
 import com.nikhil.officetv.mirror.MirrorProtocol;
 
 import java.nio.ByteBuffer;
@@ -38,7 +39,20 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private FrameLayout root;
     private SurfaceView video;
     private View overlay;
-    private TextView overlayTitle, overlayText;
+    private TextView overlayTitle, overlayText, overlayDots;
+    /** 5.1.1: the waiting dots move while the overlay shows (a Handler, not an animator: CI turns animators off). */
+    private int dotsStep;
+    private final Runnable dotsTick = new Runnable() {
+        @Override
+        public void run() {
+            if (overlay == null || overlay.getVisibility() != View.VISIBLE || ending) return;
+            dotsStep = (dotsStep + 1) % 3;
+            overlayDots.setText(dotsStep == 0 ? "\u25CF  \u25CB  \u25CB" : dotsStep == 1 ? "\u25CB  \u25CF  \u25CB"
+                    : "\u25CB  \u25CB  \u25CF");
+            ui.postDelayed(this, DOTS_MS);
+        }
+    };
+    private static final long DOTS_MS = 400;
     private PhoneServer.Session session;
     private Surface surface;
     /** The running decoder thread; a thread whose loop sees another one here stops (it was replaced). */
@@ -174,6 +188,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     @Override
     protected void onDestroy() {
         CrashLog.meetingEnded(this, meetingId, "phone-closed");
+        ui.removeCallbacks(dotsTick);
         stopDecoder();
         PhoneServer.Session s = session;
         if (s != null && !s.ended) s.end("Mirroring ended on the TV.", false);
@@ -310,12 +325,20 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         int rendered = 0, failures = 0;
         long lastLog = 0;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        // 5.1.1: until the decoder shows a picture, ask the phone for a key frame every second (5.1.1 phones then make
+        // their screen draw a frame even when it is still), and give a decoder that swallows key frames a fresh start.
+        final KeyFramePolicy.Receiver watch = new KeyFramePolicy.Receiver();
         try {
             while (decoder == Thread.currentThread() && !s.ended) {
-                MirrorProtocol.Config c = s.config();
-                if (c == null) {
-                    s.poll(50);
-                    continue;
+                if (watch.shouldAsk(SystemClock.elapsedRealtime())) s.requestKeyFrame();
+                // Waits without taking frames (poll() here could lose the key frame that comes with the CONFIG).
+                MirrorProtocol.Config c = s.awaitConfig(50);
+                if (c == null) continue;
+                if (codec != null && watch.decoderStalled(SystemClock.elapsedRealtime())) {
+                    CrashLog.note(this, "Phone decoder: no picture from the key frames, starting a new decoder.");
+                    DebugHooks.event("phone=decoder restarted (no picture)");
+                    release(codec);
+                    codec = null;
                 }
                 if (codec == null || s.configSeq() != seq) {
                     seq = s.configSeq();
@@ -335,6 +358,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                         }
                         current = c;
                         needKey = true;
+                        watch.onDecoderStarted(SystemClock.elapsedRealtime());
                         s.requestKeyFrame();
                         String name = "";
                         try {
@@ -356,6 +380,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                                 b.put(f.payload, f.dataOffset(), len);
                                 codec.queueInputBuffer(idx, 0, len, f.ptsUs, 0);
                                 needKey = false;
+                                if (f.key) watch.onKeyFed(SystemClock.elapsedRealtime());
                             } else {
                                 codec.queueInputBuffer(idx, 0, 0, f.ptsUs, 0);
                                 needKey = true;
@@ -374,6 +399,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                         int o = codec.dequeueOutputBuffer(info, 0);
                         if (o >= 0) {
                             codec.releaseOutputBuffer(o, true);
+                            watch.onDecoded();
                             if (rendered++ == 0) {
                                 DebugHooks.event("phone=decoding first frame " + current.width + "x" + current.height);
                                 ui.post(this::hideOverlay);
@@ -479,6 +505,14 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = kit.dp(10);
         box.addView(overlayText, lp);
+        // Shows the TV is waiting, not stuck. It also keeps a TV that mirrors itself (CI: one emulator is both the
+        // phone and the TV) from having a still screen, which gives the phone's screen capture no frame.
+        overlayDots = kit.text("\u25CF  \u25CB  \u25CB", 18, UiKit.MUTED, false);
+        overlayDots.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        dl.topMargin = kit.dp(16);
+        box.addView(overlayDots, dl);
         TextView hint = kit.text("Press Back on the remote to stop.", 15, UiKit.MUTED, false);
         hint.setGravity(Gravity.CENTER);
         hint.setAlpha(0.8f);
@@ -493,9 +527,12 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         overlayTitle.setText(title);
         overlayText.setText(text);
         overlay.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(dotsTick);
+        ui.postDelayed(dotsTick, DOTS_MS);
     }
 
     private void hideOverlay() {
+        ui.removeCallbacks(dotsTick);
         overlay.setVisibility(View.GONE);
     }
 

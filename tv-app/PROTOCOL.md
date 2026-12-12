@@ -358,7 +358,9 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   `code=<code> reason=button|taken|after-meeting`, `code-check code=<c> result=FREE|TAKEN|UNKNOWN tries=<n>`
   and `OTV_TEST a11y=connected`; for phone mirroring `OTV_TEST phonekey=<secret>`, `phone=listening port=<p>`,
   `phone=connected|config|screen opened|decoding …|disconnected …|rejected reason=auth|busy|laptop` (TV role) and
-  `sender=CONNECTING|STREAMING|IDLE|ERROR msg=…`, `sender=frames n=<n>` (phone role). Phone sound (3.5+):
+  `sender=CONNECTING|STREAMING|IDLE|ERROR msg=…`, `sender=frames n=<n>` (phone role); 5.1.1+ also
+  `sender=config <w>x<h>` (the encoder's first output), `sender=nudge n=<n>` (the phone made its screen draw a
+  frame for the encoder) and `phone=decoder restarted (no picture)`. Phone sound (3.5+):
   `phone=audio playing rate=<hz> ch=<n>` once when the TV starts playing, then about every 5 s
   `phone=audio chunks=<n> rms=<average RMS of the last 5 s> dropped=<n> underruns=<n>` (TV role), and
   `sender=audio on rate=<hz> ch=<n>` or `sender=audio off reason=<api|permission|error …>` (phone role).
@@ -444,6 +446,21 @@ frames waiting; beyond that it drops non-key frames and requests a sync frame. T
 SurfaceView with `low-latency` 1 (API 30+), `priority` 0 and `operating-rate` 120 (API 23+) and common vendor
 low-latency keys; each frame is queued on arrival and rendered as soon as it is decoded (no pts pacing); more
 than 6 frames waiting are dropped up to the next key frame (and KEYREQ is sent).
+
+**First picture (5.1.1).** A phone's screen capture gives the encoder a frame only when something on the phone's screen
+changes, and the encoder puts out nothing (not even SPS/PPS, so no CONFIG) before its first frame; "repeat the previous
+frame" and a sync-frame request both need a frame to work on. So a screen that was still when sharing started, or a
+lost key frame on a still screen, could leave the TV on "Connecting to the phone…" forever. Since 5.1.1 (all messages
+and their meaning unchanged, so every older phone and TV still works with it):
+- **Phone:** if the encoder has put out nothing 1 s after it started, or the TV asked for a key frame and the encoder
+  has been silent for 0.5 s, the phone sets its VirtualDisplay's surface off and on again (Android then draws the
+  screen into it once) and asks for a sync frame; at most once a second (every 3 s after 5 tries). On KEYREQ, if
+  nothing came out of the encoder after its last key frame, that key frame is sent again at once (it is still the
+  current picture), besides the sync-frame request.
+- **TV:** until the decoder shows its first picture (again after each new decoder), the TV sends KEYREQ every second,
+  also before the CONFIG came (older phones only ask their encoder for a sync frame). A decoder that got key frames for
+  4 s without showing a picture is replaced (at most twice). While it waits, the TV's "Connecting to the phone…" screen
+  has moving dots.
 
 **Sound (3.5+).** The sound of the apps playing on the phone plays on the TV.
 

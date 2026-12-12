@@ -2,7 +2,7 @@
 # JVM tests for the pure-Java relay package (com.nikhil.officetv.relay). Needs only a JDK (8+ API; 11+ to run)
 # and org.json. Exit 0 only if everything passed.
 #
-#   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest,
+#   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest, KeyFramePolicyTest,
 #                                LineModelTest, SosCryptoTest, SosPolicyTest, SosPubSubTest and (with ANDROID_ALL_JAR) CommandsTest, CodeLifetimeTest,
 #                                AutoOpenPolicyTest and CrashLogTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
@@ -87,6 +87,7 @@ suite "RelayClientTest" -cp "$CP" $PKG.RelayClientTest
 suite "ProbeTest (two TVs on one code: the code check and passive detection)" -cp "$CP" $PKG.ProbeTest
 suite "MqttTest (WebSocket + MQTT client against a fake broker)" -cp "$CP" $PKG.MqttTest
 suite "MirrorProtocolTest (phone mirroring handshake and framing)" -cp "$OUT/classes" com.nikhil.officetv.mirror.MirrorProtocolTest
+suite "KeyFramePolicyTest (5.1.1 phone mirroring: the TV always gets a first picture, fake clock)" -cp "$OUT/classes" com.nikhil.officetv.mirror.KeyFramePolicyTest
 suite "LineModelTest (many laptops in a line, fake clock)" -cp "$CP" com.nikhil.officetv.line.LineModelTest
 suite "SosCryptoTest (5.0 earthquake SOS: signatures, admin QR, vectors shared with tools/sos-keys.mjs)" -cp "$CP" com.nikhil.officetv.sos.SosCryptoTest "$SOS_VECTORS"
 suite "SosPolicyTest (5.0 earthquake SOS rules, fake clock)" -cp "$CP" com.nikhil.officetv.sos.SosPolicyTest
