@@ -20,11 +20,13 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Button;
 import android.widget.TextView;
 
 import com.nikhil.officetv.mirror.KeyFramePolicy;
 import com.nikhil.officetv.mirror.MirrorProtocol;
 
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 
 /**
@@ -69,6 +71,17 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     /** 5.1: "<phone name> is sharing" (phones 5.1+ send their name), and the name shown for this session. */
     private PresenterBanner banner;
     private String shownPhone = "";
+    /**
+     * 5.3: "Ask before showing a laptop" (on by default) covers phones: the question on the TV ("Allow" / "Don't allow",
+     * "Don't allow" focused, no answer in {@link #APPROVE_MS} = not allowed) before the phone's picture or sound.
+     */
+    static final long APPROVE_MS = 90000;
+    private View approval;
+    private TextView approvalTitle, approvalWho;
+    private Button approvalDeny;
+    private PhoneServer.Session asking;
+    private final Runnable approvalTimeout = () -> answer("timeout");
+    private static WeakReference<PhoneMirrorActivity> shown = new WeakReference<>(null);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -95,8 +108,13 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) layoutVideo();
         });
+        approval = buildApproval();
+        approval.setVisibility(View.GONE);
+        root.addView(approval, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
         immersive();
+        shown = new WeakReference<>(this);
         meetingId = CrashLog.meetingStarted(this, "phone", "native", "");
         attach();
     }
@@ -109,6 +127,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         PhoneServer.Session s = PhoneServer.current();
         if (s != null && s != session) {
             stopDecoder();
+            hideApproval();
             session = null;
             ending = false;
             attach();
@@ -137,11 +156,122 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         if (banner != null) banner.hide();
         s.setDeviceListener(() -> ui.post(() -> showPhone(me)));
         DebugHooks.event("phone=screen opened");
+        if (!s.approved) askApproval(s);
+    }
+
+    // ---------- 5.3: the question before the phone is shown ----------
+
+    private View buildApproval() {
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setBackgroundColor(UiKit.SCRIM);
+        scrim.setClickable(true);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setBackgroundColor(UiKit.CARD);
+        box.setPadding(kit.dp(36), kit.dp(28), kit.dp(36), kit.dp(28));
+        approvalTitle = kit.text("A phone wants to show its screen", 26, UiKit.FG, true);
+        approvalTitle.setGravity(Gravity.CENTER);
+        box.addView(approvalTitle);
+        approvalWho = kit.text("", 17, UiKit.MUTED, false);
+        approvalWho.setGravity(Gravity.CENTER);
+        box.addView(approvalWho, margins(0, kit.dp(6)));
+        TextView text = kit.text("Nothing of the phone is shown before Allow.", 17, UiKit.MUTED, false);
+        text.setGravity(Gravity.CENTER);
+        box.addView(text, margins(0, kit.dp(10)));
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.CENTER);
+        Button allow = kit.button("Allow", 18, true, v -> answer("allowed"));
+        approvalDeny = kit.button("Don't allow", 18, false, v -> answer("denied"));
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        al.rightMargin = kit.dp(16);
+        btns.addView(allow, al);
+        btns.addView(approvalDeny);
+        box.addView(btns, margins(0, kit.dp(22)));
+        TextView hint = kit.text("Move to Allow with the arrows and press OK. Back refuses.", 15, UiKit.MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        box.addView(hint, margins(0, kit.dp(14)));
+        scrim.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        return scrim;
+    }
+
+    private LinearLayout.LayoutParams margins(int left, int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        return lp;
+    }
+
+    /** Shows the question for this phone; "Don't allow" has the focus, so a stray OK never lets it in. */
+    private void askApproval(PhoneServer.Session s) {
+        asking = s;
+        approvalText(s);
+        showOverlay("Waiting for someone at the TV…", "The phone is shown once someone at the TV allows it.");
+        approval.setVisibility(View.VISIBLE);
+        approval.bringToFront();
+        approvalDeny.requestFocus();
+        ui.removeCallbacks(approvalTimeout);
+        ui.postDelayed(approvalTimeout, APPROVE_MS);
+        DebugHooks.event("phone=approval ask");
+    }
+
+    /** "<phone name> wants to show its screen" once the phone said its name (5.1+ phones), else "A phone ...". */
+    private void approvalText(PhoneServer.Session s) {
+        Presenter p = Presenter.of(s.deviceName(), "", Presenter.PHONE);
+        approvalTitle.setText(phoneQuestion(p == null ? "" : p.name));
+        approvalWho.setText(p == null ? "Android phone" : p.detail());
+    }
+
+    /** The question's title (JVM-testable wording). */
+    static String phoneQuestion(String name) {
+        return name == null || name.trim().isEmpty() ? "A phone wants to show its screen" : name.trim() + " wants to show its screen";
+    }
+
+    private void hideApproval() {
+        asking = null;
+        ui.removeCallbacks(approvalTimeout);
+        if (approval != null) approval.setVisibility(View.GONE);
+    }
+
+    /** The answer at the TV: "allowed" starts the picture and sound; anything else ends the session. */
+    private void answer(String a) {
+        PhoneServer.Session s = asking;
+        if (s == null || s != session || ending) return;
+        hideApproval();
+        String who = s.deviceName();
+        String line = CastActivity.approvalLine(a, who.isEmpty() ? "phone" : who + " (phone)", System.currentTimeMillis());
+        CrashLog.note(this, line + ".");
+        Prefs.lastApproval(this, line);
+        DebugHooks.event("phone=approval " + a);
+        if ("allowed".equals(a)) {
+            s.approved = true;
+            showOverlay("Connecting to the phone…", "The phone screen appears in a moment.");
+            startDecoderIfReady();
+            showPhone(s);
+            return;
+        }
+        s.end("timeout".equals(a) ? "Nobody at the TV allowed this phone in time, so nothing was shown."
+                : "Someone at the TV did not allow this phone to show its screen.", false);
+        end(true);
+    }
+
+    /** Debug builds (test API): answers the question on screen, like the buttons. False if none is shown. */
+    static boolean testAnswer(final boolean allow) {
+        final PhoneMirrorActivity a = shown.get();
+        if (a == null) return false;
+        a.ui.post(() -> a.answer(allow ? "allowed" : "denied"));
+        return true;
     }
 
     /** The phone said its name: "<name> is sharing" (large for 10 s, then small in the corner), like a laptop. */
     private void showPhone(PhoneServer.Session me) {
         if (me != session || ending) return;
+        if (asking == me) approvalText(me); // the name came while the question is on screen
+        if (!me.approved) return;           // "<name> is sharing" only once it is allowed
         final Presenter p = Presenter.of(me.deviceName(), "", Presenter.PHONE);
         if (p == null || p.name.equals(shownPhone)) return;
         shownPhone = p.name;
@@ -187,6 +317,8 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
 
     @Override
     protected void onDestroy() {
+        if (shown.get() == this) shown = new WeakReference<>(null);
+        ui.removeCallbacks(approvalTimeout);
         CrashLog.meetingEnded(this, meetingId, "phone-closed");
         ui.removeCallbacks(dotsTick);
         stopDecoder();
@@ -206,6 +338,10 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         int k = event.getKeyCode();
         if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                if (asking != null && asking == session) {
+                    answer("denied"); // Back while the question is on screen: not allowed
+                    return true;
+                }
                 if (session != null) session.end("Someone pressed Back on the TV remote, so mirroring stopped.", false);
                 end(true);
             }
@@ -217,6 +353,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private void end(boolean goHome) {
         if (ending) return;
         ending = true;
+        hideApproval();
         if (banner != null) banner.hide();
         CrashLog.meetingEnded(this, meetingId, goHome ? "phone-ended" : "phone-hidden");
         stopDecoder();
@@ -280,7 +417,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     // ---------- decoding ----------
 
     private void startDecoderIfReady() {
-        if (decoder != null || surface == null || session == null || ending) return;
+        if (decoder != null || surface == null || session == null || ending || !session.approved) return;
         final PhoneServer.Session s = session;
         final Surface out = surface;
         final Thread prev = stoppedDecoder;

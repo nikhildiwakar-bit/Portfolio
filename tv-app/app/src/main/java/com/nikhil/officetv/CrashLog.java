@@ -1045,6 +1045,10 @@ final class CrashLog {
             // 5.1: who put the last screen on this TV ("Last share: Nikhil Diwakar, ended 11:47 (...)").
             String last = Prefs.lastShareLine(a);
             if (last != null) h.append(last).append('\n');
+            // 5.3: the TV asks before it shows a laptop or phone; the last answer ("Allowed Nikhil Diwakar 11:42").
+            h.append("Ask before showing: ").append(Prefs.approveEvery(a) ? "on" : "off").append('\n');
+            String ans = Prefs.lastApproval(a);
+            if (ans != null) h.append("Last answer at the TV: ").append(ans).append('\n');
         } catch (RuntimeException ignored) {
         }
         String r = d == null ? h.toString() : buildReport(h.toString(), d, System.currentTimeMillis());

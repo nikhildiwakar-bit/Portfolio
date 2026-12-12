@@ -150,6 +150,118 @@ public class CastActivity extends Activity {
     /** {@link #now} when the session on screen opened or its page state last changed. */
     private static long liveSince;
 
+    // ---------- Office TV 5.3: the TV asks before it shows any laptop ("Ask before showing a laptop") ----------
+
+    /**
+     * A new share by the same browser (args.owner) this soon after its allowed share ended is not asked again: the
+     * website's "Share again with sound" ends its share, then starts a new one about 300 ms later.
+     */
+    static final long RESHARE_SKIP_MS = END_WAIT_MS;
+    /** The last session someone at the TV allowed (or that inherited that OK), its owner, and when it ended. */
+    private static String allowedSession = "";
+    private static String allowedOwner = "";
+    /** {@link #now} when allowedSession ended; 0 while it is still on screen (or none). */
+    private static long allowedEndedAt;
+
+    /**
+     * Must this new share be allowed at the TV before anything of it is shown? every: the TV setting (Prefs.approveEvery);
+     * owner: args.owner of the new share ("" from older websites: always asked); allowedOwner: the owner of the last
+     * allowed share; allowedEndedAgoMs: how long ago that share ended (&lt; 0: it is still on screen; Long.MAX_VALUE:
+     * none). Only the same browser's quick re-share (within {@link #RESHARE_SKIP_MS}) keeps the earlier OK.
+     */
+    static boolean mustAsk(boolean every, String owner, String allowedOwner, long allowedEndedAgoMs) {
+        if (!every) return false;
+        if (owner == null || owner.isEmpty() || !owner.equals(allowedOwner)) return true;
+        return allowedEndedAgoMs > RESHARE_SKIP_MS;
+    }
+
+    /**
+     * The receiver URL with the question turned on (5.3): &amp;ask=1, the presenter (pn, pe, ps) for its text and, in line
+     * mode, aw = how long it waits (the turn window, seconds). Unchanged when ask is false. The fragment never leaves
+     * the TV.
+     */
+    static String approvalUrl(String url, boolean ask, Presenter who, int waitS) {
+        if (!ask || url == null) return url;
+        StringBuilder b = new StringBuilder(url).append("&ask=1");
+        if (who != null) {
+            b.append("&pn=").append(Uri.encode(who.name));
+            if (!who.email.isEmpty()) b.append("&pe=").append(Uri.encode(who.email));
+            b.append("&ps=").append(Uri.encode(who.source));
+        }
+        if (waitS >= 15 && waitS <= 300) b.append("&aw=").append(waitS);
+        return b.toString();
+    }
+
+    /** For the log and the Problem report: "Allowed Nikhil Diwakar 11:42", "Not allowed: laptop 11:50". */
+    static String approvalLine(String answer, String who, long wallMs) {
+        String w = who == null || who.trim().isEmpty() ? "laptop" : who.trim();
+        String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(wallMs));
+        if ("allowed".equals(answer)) return "Allowed " + w + " " + time;
+        if ("timeout".equals(answer)) return "Not allowed (no answer at the TV): " + w + " " + time;
+        return "Not allowed: " + w + " " + time;
+    }
+
+    /** JVM tests: how mustAsk sees the TV right now (owner of the last allowed share, ms since it ended or -1/MAX). */
+    static long allowedEndedAgo(String owner) {
+        synchronized (LOCK) {
+            return allowedAgoLocked(owner);
+        }
+    }
+
+    private static long allowedAgoLocked(String owner) {
+        if (allowedSession.isEmpty() || owner == null || !owner.equals(allowedOwner)) return Long.MAX_VALUE;
+        return allowedEndedAt == 0 ? -1 : now() - allowedEndedAt;
+    }
+
+    /** The page's answer for its session (OfficeTvCast.approval): an allowed share may be re-shared without asking. */
+    static void approved(String session, String owner, boolean yes) {
+        synchronized (LOCK) {
+            if (yes) {
+                allowedSession = session == null ? "" : session;
+                allowedOwner = owner == null ? "" : owner;
+                allowedEndedAt = 0;
+            } else if (session != null && session.equals(allowedSession)) {
+                allowedSession = "";
+                allowedOwner = "";
+            }
+        }
+    }
+
+    /**
+     * Debug builds (test API): answers the question on the receiver page, like its buttons (window.__otvAnswer).
+     * False if no cast screen is open.
+     */
+    static boolean testAnswer(final boolean allow) {
+        final CastActivity a;
+        synchronized (LOCK) {
+            a = current.get();
+        }
+        if (a == null) return false;
+        a.ui.post(() -> {
+            WebView v = a.web;
+            if (v == null) return;
+            try {
+                v.evaluateJavascript("window.__otvAnswer && window.__otvAnswer(" + allow + ")", null);
+            } catch (RuntimeException ignored) {
+            }
+        });
+        return true;
+    }
+
+    /** JVM tests: forgets the last allowed share. */
+    static void testResetApproval() {
+        synchronized (LOCK) {
+            allowedSession = "";
+            allowedOwner = "";
+            allowedEndedAt = 0;
+        }
+    }
+
+    /** The allowed share ended (page state "ended", or its screen closed): the re-share window starts. Under LOCK. */
+    private static void allowedEndedLocked(String session) {
+        if (session != null && session.equals(allowedSession) && allowedEndedAt == 0) allowedEndedAt = Math.max(1, now());
+    }
+
     /**
      * The answer to "may this new cast start now?" ({@link #startDecision}): ALLOW or BUSY, and in line mode (4.9+,
      * {@link QueueManager#admit}) QUEUED: the laptop is in the line and waits for its turn (queue = its place).
@@ -291,6 +403,7 @@ public class CastActivity extends Activity {
         if (!known) return;
         synchronized (LOCK) {
             if (session == null || !session.equals(currentSession) || st.equals(liveState) || "ended".equals(liveState)) return;
+            if ("ended".equals(st)) allowedEndedLocked(session);
             liveState = st;
             liveSince = now();
             LOCK.notifyAll();
@@ -301,6 +414,7 @@ public class CastActivity extends Activity {
     private static void sessionEnded(String session) {
         synchronized (LOCK) {
             if (session == null || !session.equals(currentSession)) return;
+            allowedEndedLocked(session);
             liveState = "ended";
             liveSince = now();
             LOCK.notifyAll();
@@ -658,6 +772,10 @@ public class CastActivity extends Activity {
         boolean phone = PhoneServer.current() != null;
         StartDecision d;
         String replaced = "";
+        // 5.3: "Ask before showing a laptop" (decided below, with the last allowed share, under LOCK).
+        boolean every = Prefs.approveEvery(this);
+        boolean ask = false;
+        long agoMs = Long.MAX_VALUE;
         synchronized (LOCK) {
             if (s.equals(cancelled)) {
                 // The laptop stopped before this screen opened.
@@ -671,6 +789,16 @@ public class CastActivity extends Activity {
                     : startDecision(s, owner, currentSession, liveOwner, liveState, now() - liveSince, phone);
             if (d.allowed() && lineD != null && !lineD.allowed() && !s.equals(currentSession)) d = lineD;
             if (d.allowed()) {
+                agoMs = allowedAgoLocked(owner);
+                ask = mustAsk(every, owner, allowedOwner, agoMs);
+                if (!every || ask) {
+                    // Asked (the page tells approved()), or no question at all: nothing to carry over.
+                    if (!s.equals(allowedSession)) allowedSession = "";
+                } else {
+                    // The same browser's quick re-share: it keeps the OK of the share it replaces.
+                    allowedSession = s;
+                    allowedEndedAt = 0;
+                }
                 if (web != null && !currentSession.isEmpty()) replaced = currentSession;
                 session = s;
                 currentSession = s;
@@ -698,6 +826,14 @@ public class CastActivity extends Activity {
         }
         RelayManager.meetingStarted(this);
         DebugHooks.event("cast=open session=" + s);
+        if (every) {
+            DebugHooks.event("cast=approval " + (ask ? "ask" : "kept (same browser re-shared)") + " session=" + s);
+            if (!ask) CrashLog.note(this, "Shown without asking again: the same laptop shared again ("
+                    + (agoMs < 0 ? "replacing its share" : agoMs + " ms after its share") + ").");
+        }
+        // Line mode: the question waits at most the turn window (the turn keeps running), not 90 s.
+        int waitS = ask && QueueManager.lineMode(this) && ticket != null && !ticket.isEmpty() ? Prefs.turnWindowS(this) : 0;
+        url = approvalUrl(url, ask, who, waitS);
         showPresenter(who, s);
         ending = false;
         ui.removeCallbacks(endAfterMessage);
@@ -831,6 +967,27 @@ public class CastActivity extends Activity {
             pageState(forSession, st);
             DebugHooks.event("cast=state " + st + " session=" + forSession);
             if ("playing".equals(st)) ui.post(() -> picturePlaying(forSession));
+        }
+
+        /**
+         * Office TV 5.3+ pages: the answer at the TV ("allowed", "denied" or "timeout") for a laptop that had to be
+         * allowed first; logged (CrashLog note, Problem report) and remembered for the same browser's quick re-share.
+         */
+        @JavascriptInterface
+        public void approval(String answer) {
+            String a = answer == null ? "" : answer.replaceAll("[^a-z]", "");
+            if (!"allowed".equals(a) && !"denied".equals(a) && !"timeout".equals(a)) return;
+            String owner, who;
+            synchronized (LOCK) {
+                if (!forSession.equals(currentSession)) return;
+                owner = liveOwner;
+                who = livePresenter;
+            }
+            approved(forSession, owner, "allowed".equals(a));
+            String line = approvalLine(a, who, System.currentTimeMillis());
+            CrashLog.note(CastActivity.this, line + ".");
+            Prefs.lastApproval(CastActivity.this, line);
+            DebugHooks.event("cast=approval " + a + " session=" + forSession);
         }
 
         /**
@@ -1279,6 +1436,13 @@ public class CastActivity extends Activity {
         ui.removeCallbacks(loadTimeout);
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(endHidden);
+        if ("back".equals(reason) && "approval".equals(liveState())) {
+            // 5.3: Back while the question is on screen refuses that laptop (the page never answered it).
+            String line = approvalLine("denied", presenter == null ? "" : presenter.name, System.currentTimeMillis());
+            CrashLog.note(this, line + " (Back on the remote).");
+            Prefs.lastApproval(this, line);
+            DebugHooks.event("cast=approval denied (back) session=" + session);
+        }
         sessionEnded(session);
         releaseWeb(laptopReason(reason));
         synchronized (LOCK) {
@@ -1293,7 +1457,9 @@ public class CastActivity extends Activity {
         RelayManager.meetingEnded(this);
         // Line mode: the TV ended this turn (Back, Call now, hidden, a problem): the next person is called at once; the
         // laptop's own end keeps its seat 3 s for "Share again with sound".
-        boolean byLaptop = "stopped".equals(reason) || "receiver".equals(reason) || reason.startsWith("page-");
+        // 5.3: "Don't allow" (or no answer) at the TV ends the turn like the TV did (page-denied): the next one is called.
+        boolean byLaptop = "stopped".equals(reason) || "receiver".equals(reason)
+                || (reason.startsWith("page-") && !"page-denied".equals(reason));
         QueueManager.presenterEnded(this, session, !byLaptop);
         if (goHome && visible) {
             try {

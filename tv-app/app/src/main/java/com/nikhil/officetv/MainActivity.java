@@ -115,6 +115,8 @@ public class MainActivity extends Activity {
     private LineDashboard lineDash;
     private View lineCard;
     private Button modeButton;
+    /** Office TV 5.3: "Laptops: ask on the TV first" / "Laptops: show at once" (Prefs.approveEvery). */
+    private Button approveButton;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -574,16 +576,23 @@ public class MainActivity extends Activity {
             QueueManager.setLineMode(this, !QueueManager.lineMode(this));
             refresh();
         });
+        approveButton = ui.button("", 15, false, v -> {
+            boolean on = !Prefs.approveEvery(this);
+            Prefs.setApproveEvery(this, on);
+            CrashLog.note(this, on ? "Ask before showing a laptop: on." : "Ask before showing a laptop: off (laptops show at once).");
+            refresh();
+        });
         if (!roomy) {
             LinearLayout col = vbox();
-            Button[] bs = {awakeButton, autoOpenButton, modeButton, renameButton, newCodeButton, tvAppsButton};
+            Button[] bs = {awakeButton, autoOpenButton, modeButton, approveButton, renameButton, newCodeButton, tvAppsButton};
             for (int i = 0; i < bs.length; i++) col.addView(bs[i], fill(0, i == 0 ? 0 : ui.dp(8), 0, 0));
             return col;
         }
         LinearLayout rows = vbox();
         rows.addView(buttonRow(new Button[] {awakeButton, autoOpenButton, modeButton}, new float[] {1f, 1.3f, 1.3f}),
                 fill(0, 0, 0, ui.dp(10)));
-        rows.addView(buttonRow(new Button[] {renameButton, newCodeButton, tvAppsButton}, new float[] {1f, 1f, 1f}),
+        rows.addView(buttonRow(new Button[] {approveButton, renameButton, newCodeButton, tvAppsButton},
+                new float[] {1.5f, 1f, 1f, 1f}),
                 fill(0, 0, 0, 0));
         return rows;
     }
@@ -730,6 +739,7 @@ public class MainActivity extends Activity {
         howCard.setVisibility(twoCols && setup ? View.GONE : View.VISIBLE);
         // Line mode (4.9+): the line and the personal codes; "How it works" makes room for them.
         put(modeButton, QueueManager.lineMode(this) ? "Laptops: Many, in a line (up to 10)" : "Laptops: One at a time");
+        put(approveButton, Prefs.approveEvery(this) ? "Laptops: ask on the TV first" : "Laptops: show at once");
         lineDash.refresh();
         if (lineDash.shown()) howCard.setVisibility(View.GONE);
 

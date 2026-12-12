@@ -247,9 +247,16 @@ final class Commands implements RelayClient.SlotHandler {
         o.put("presenter", presenterStatus());
         // 5.2+ (additive): the TV has a built-in Google Cast receiver, and its name in the phone's Cast list.
         BuiltInCast.putStatus(o, c);
+        // 5.3+ (additive): the TV asks before it shows any laptop or phone ("Ask before showing a laptop").
+        putApproval(o, c);
         putProblems(o, c);
         lineStatus(c, o, features);
         return o;
+    }
+
+    /** 5.3 status "approveEvery": true while someone at the TV must allow every share first (the default). */
+    static void putApproval(JSONObject o, Context c) throws JSONException {
+        o.put("approveEvery", Prefs.approveEvery(c));
     }
 
     /** The status "presenter": the laptop's presenter while casting, else the mirroring phone's name, else "". */

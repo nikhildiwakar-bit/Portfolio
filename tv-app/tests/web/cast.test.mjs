@@ -666,6 +666,38 @@ test('guest: OK on the TV allows it; the picture plays and the laptop goes live'
     await sender.done();
 });
 
+test('5.3 "Ask before showing a laptop": a laptop on the TV\'s network shows nothing until Allow; then it plays', { skip, timeout: 90000 }, async () => {
+    const sender = await open({ viewport: { width: 1366, height: 768 }, init: [RECORD_DISPLAY] });
+    // What CastActivity adds with the setting on: ask=1 and the presenter the website sent.
+    const rx = receiverFor(E.tvC, { init: [shownCount], fragment: '&ask=1&pn=Nikhil%20Diwakar&pe=nikhil.diwakar%40fsksurat.in&ps=chrome' });
+    await shareTo(sender, CODE_C);
+    const receiver = await rx.wait(1);
+    await receiver.waitForSelector('#guest', { state: 'visible', timeout: 30000 });
+    assert.equal(await text(receiver, '#guestTitle'), 'Nikhil Diwakar wants to show their screen');
+    assert.equal(await text(receiver, '#guestWho'), 'nikhil.diwakar@fsksurat.in');
+    assert.match(await text(receiver, '#guestText'), /same network/);
+    assert.equal(await receiver.evaluate(() => document.activeElement.id), 'guestDeny', '"Don\'t allow" has the focus');
+    assert.equal(await receiver.evaluate(() => window.__otvCast.guest), false, 'not a guest: same network');
+    // The laptop waits, with the 5.3 text; nothing of it is on the TV meanwhile (a few seconds of a live connection).
+    await sender.waitForFunction(() => document.getElementById('liveChip').textContent === 'Waiting', null, { timeout: 10000 });
+    assert.equal(await text(sender, '#liveLabel'), 'Waiting for someone at the TV to allow it…');
+    const pin = await text(receiver, '#guestPin');
+    assert.ok((await text(sender, '#liveText')).includes(pin), 'the laptop shows the same number');
+    await sleep(2500);
+    assert.equal(await receiver.evaluate(() => window.__shown || 0), 0, 'nothing of the laptop is shown before Allow');
+    assert.equal(await receiver.evaluate(() => window.__otvCast.shown), false);
+    assert.equal(await receiver.evaluate(() => { const v = document.getElementById('video'); return !!v.srcObject; }), false, 'no media attached');
+    await receiver.keyboard.press('ArrowLeft');
+    await receiver.keyboard.press('Enter'); // the focused "Allow"
+    await sharing(sender);
+    await receiverPlaying(receiver);
+    assert.deepEqual(await receiver.evaluate(() => window.__approvals), ['allowed'], 'the TV app is told (log, Problem report)');
+    await sender.click('#stopBtn');
+    await receiverClosed(receiver);
+    await receiver.done();
+    await sender.done();
+});
+
 test('no direct connection: "Could not reach the TV. Connect the laptop to the same Wi-Fi as the TV."', { skip, timeout: 90000 }, async () => {
     // Neither side learns an address of the other one.
     const noCandidates = () => {

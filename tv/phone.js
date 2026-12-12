@@ -8,7 +8,7 @@
 // phone's Cast list (castName). Then the first option needs no app at all: the phone's own Cast (Quick Settings,
 // Cast / Screen cast / Smart View), with a button to the phone's Cast settings; the Office TV app is the second.
 import { normalizeCode, TvLink } from './otv.js?v=5';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=19';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=20';
 import { CAST_SETTINGS_INTENT, installFallback, parseCast, phoneOptions } from './phone-options.js?v=1';
 
 const APP_PACKAGE = 'com.nikhil.officetv';
@@ -59,10 +59,13 @@ function render(phase) {
     const btn = $('webBtn');
     const busy = phase === 'picking' || phase === 'starting' || phase === 'waiting' || phase === 'connecting' || phase === 'reconnecting';
     const on = phase === 'sharing';
-    btn.textContent = on ? 'Stop sharing' : busy ? 'Connecting…' : 'Share this phone’s screen';
+    // Office TV 5.3: the TV asks before it shows a screen; the phone waits (and may cancel) meanwhile.
+    const asking = phase === 'approval';
+    btn.textContent = on || asking ? 'Stop sharing' : busy ? 'Connecting…' : 'Share this phone’s screen';
     btn.disabled = busy && phase !== 'reconnecting';
-    btn.classList.toggle('secondary', on);
-    if (phase === 'picking') setStatus('Tap “Start now” when the phone asks.', '');
+    btn.classList.toggle('secondary', on || asking);
+    if (asking) setStatus('Waiting for someone at ' + name + ' to allow it…', '');
+    else if (phase === 'picking') setStatus('Tap “Start now” when the phone asks.', '');
     else if (busy) setStatus('Connecting to ' + name + '…', '');
     else if (on) setStatus('Your screen is showing on ' + name + '. Keep this page open.', 'ok');
 }
