@@ -1,10 +1,10 @@
 // Office TV relay protocol v1 (tv-app/PROTOCOL.md). Plain ES module for browsers and Node 22.
 // Canonical vectors: tv-app/tests/vectors.json.
-import { Relay } from './relay.js';
+import { Relay } from './relay.js?v=2';
 
-export { BROKERS, Relay } from './relay.js';
+export { BROKERS, Relay } from './relay.js?v=2';
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-export const CONTROLLER_URL = 'https://nikhildiwakar-bit.github.io/Portfolio/tv/';
+export const CONTROLLER_URL = 'https://fs-office-tv.up.railway.app/';
 export const DEFAULT_RELAY = 'https://ntfy.sh';
 export const MAX_ENVELOPE_BYTES = 3900;
 
@@ -41,8 +41,9 @@ async function sha256(text) {
 // ---------- §1 pairing code ----------
 
 /**
- * TV code of user input, or null. Office TV 3.6+ TVs show a 4-digit code (a new one every time the app opens);
- * older TVs a 10-symbol code. Spaces and dashes are ignored, O counts as 0 and I/L as 1.
+ * TV code of user input, or null. Office TV 3.6+ TVs show a 4-digit code (4.9+: a new one after each meeting);
+ * older TVs a 10-symbol code. Office TV 4.9+ in line mode also shows 6-digit personal codes ("4821-37": the TV code
+ * plus 2 digits). Spaces and dashes are ignored, O counts as 0 and I/L as 1.
  */
 export function normalizeCode(input) {
     if (typeof input !== 'string') return null;
@@ -50,23 +51,43 @@ export function normalizeCode(input) {
         .replace(/[\s\-\u2010-\u2015\uFEFF]+/g, '')
         .replace(/O/g, '0')
         .replace(/[IL]/g, '1');
-    if (SHORT_CODE.test(s)) return s;
+    if (SHORT_CODE.test(s) || SLOT_CODE.test(s)) return s;
     if (s.length !== 10) return null;
     for (const ch of s) if (ALPHABET.indexOf(ch) < 0) return null;
     return s;
 }
 
 const SHORT_CODE = /^[0-9]{4}$/;
+const SLOT_CODE = /^[0-9]{6}$/;
 
 /** True for a 4-digit code (Office TV 3.6+). */
 export function isShortCode(code) {
     return typeof code === 'string' && SHORT_CODE.test(code);
 }
 
+/** True for a 6-digit personal code (Office TV 4.9+ line mode: the TV code + 2 digits). */
+export function isSlotCode(code) {
+    return typeof code === 'string' && SLOT_CODE.test(code);
+}
+
+/** True for codes that use the MQTT brokers and the receiver's network check: 4-digit and 6-digit codes. */
+export function isDigitCode(code) {
+    return isShortCode(code) || isSlotCode(code);
+}
+
+/** The TV code of a personal code ('482137' -> '4821'); any other valid code itself; null if invalid. */
+export function tvCodeOf(code) {
+    const c = normalizeCode(code);
+    if (!c) return null;
+    return isSlotCode(c) ? c.slice(0, 4) : c;
+}
+
 export function displayCode(code) {
     const c = normalizeCode(code);
     if (!c) return '';
-    return isShortCode(c) ? c : c.slice(0, 5) + '-' + c.slice(5);
+    if (isShortCode(c)) return c;
+    if (isSlotCode(c)) return c.slice(0, 4) + '-' + c.slice(4);
+    return c.slice(0, 5) + '-' + c.slice(5);
 }
 
 function codeOrThrow(code) {
@@ -77,9 +98,13 @@ function codeOrThrow(code) {
 
 // ---------- §2 derivation ----------
 
-/** Relay topic: v1 for 10-symbol codes, v2 ("otv2...") for 4-digit codes, so the two can never meet. */
+/**
+ * Relay topic: v1 for 10-symbol codes, v2 ("otv2...") for 4-digit codes, so the two can never meet. A 6-digit personal
+ * code uses its TV code's topic (the TV keeps one connection).
+ */
 export async function deriveTopic(code) {
-    const c = codeOrThrow(code);
+    let c = codeOrThrow(code);
+    if (isSlotCode(c)) c = c.slice(0, 4);
     if (isShortCode(c)) return 'otv2' + hex((await sha256('officetv/topic/v2:' + c)).subarray(0, 16));
     return 'otv' + hex((await sha256('officetv/topic/v1:' + c)).subarray(0, 16));
 }
@@ -87,6 +112,7 @@ export async function deriveTopic(code) {
 /** Raw 32 key bytes (exposed for tests and tools; apps should use deriveKey). */
 export async function deriveKeyBytes(code) {
     const c = codeOrThrow(code);
+    if (isSlotCode(c)) return sha256('officetv/key/v3:' + c); // personal code: its own key
     return sha256((isShortCode(c) ? 'officetv/key/v2:' : 'officetv/key/v1:') + c);
 }
 
@@ -295,7 +321,7 @@ export class TvLink {
         this.code = c;
         this.name = cleanName(name);
         this.relay = normalizeRelay(relay || DEFAULT_RELAY) || DEFAULT_RELAY;
-        this.short = isShortCode(c);
+        this.short = isDigitCode(c); // 4-digit and 6-digit codes: MQTT brokers next to ntfy
         this.topic = null;
         this.key = null;
         this.state = 'unknown';
@@ -482,7 +508,7 @@ export class TvLink {
      * envelope goes out once more over ntfy (the TV may reach other brokers, or none), unless heard() showed the
      * TV already has it. Without a broker it goes over ntfy.
      */
-    async send(cmd, args, { timeoutMs = 15000, fallbackMs = this._fallbackMs } = {}) {
+    async send(cmd, args, { timeoutMs = 15000, fallbackMs = this._fallbackMs, via } = {}) {
         await this.init();
         if (this._closed) throw linkError('closed', 'link closed');
         const id = newId();
@@ -491,7 +517,7 @@ export class TvLink {
         return new Promise((resolve, reject) => {
             const p = {
                 id, cmd, args: args || {}, got: new Map(), parts: 1, resolve, reject, timer: null, fallback: null,
-                fallbackMs, heard: false, via: '',
+                fallbackMs, heard: false, via: '', only: via,
             };
             this._pending.set(id, p);
             p.timer = setTimeout(() => {
@@ -515,14 +541,15 @@ export class TvLink {
             this._fail(p, 'relay', 'encrypt failed: ' + e.message);
             return;
         }
-        const r = await this.publishEnvelope(envelope);
+        // via 'mqtt-only' (line beats, Office TV 4.9+): never over ntfy, no ntfy copy (fails with 'network' without a broker).
+        const r = await this.publishEnvelope(envelope, p.only ? { via: p.only } : undefined);
         if (!this._pending.has(p.id)) return;
         if (!r.ok) {
             this._failPublish(p, r);
             return;
         }
         const t = this.transport;
-        if (r.via === 'mqtt' && p.fallbackMs > 0 && t && t.ntfy && !p.heard) {
+        if (r.via === 'mqtt' && p.fallbackMs > 0 && t && t.ntfy && !p.heard && p.only !== 'mqtt-only') {
             p.fallback = setTimeout(() => this._fallback(p, envelope), p.fallbackMs);
         }
     }

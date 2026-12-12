@@ -1,11 +1,15 @@
 // Target of the QR code on the Office TV home screen: .../tv/phone.html#h=IP&p=PORT&k=SECRET&n=NAME&c=CODE.
 // The TV details live only in the fragment, which browsers never send to a server; it is removed from the
-// address bar at once. With the TV code (c: 4 digits on Office TV 3.6+, a new one every time the TV app
-// opens, so the QR code changes with it) and a browser that can capture its screen, the phone shares
+// address bar at once. With the TV code (c: 4 digits on Office TV 3.6+; 4.9+ makes a new one after each
+// meeting, so the QR code changes with it) and a browser that can capture its screen, the phone shares
 // straight from this page, like a laptop (no app): the same steady frame rate, and a shared tab's sound plays
 // on the TV only. Otherwise the page hands the details to the Office TV app.
-import { normalizeCode, TvLink } from './otv.js';
-import { CastSender, captureScreen, senderSupport } from './cast.js';
+// Office TV 5.2: the QR link also says whether the TV has Google Cast built in (cast=1|0) and its name in the
+// phone's Cast list (castName). Then the first option needs no app at all: the phone's own Cast (Quick Settings,
+// Cast / Screen cast / Smart View), with a button to the phone's Cast settings; the Office TV app is the second.
+import { normalizeCode, TvLink } from './otv.js?v=5';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=19';
+import { CAST_SETTINGS_INTENT, installFallback, parseCast, phoneOptions } from './phone-options.js?v=1';
 
 const APP_PACKAGE = 'com.nikhil.officetv';
 const $ = id => document.getElementById(id);
@@ -29,11 +33,13 @@ const ua = navigator.userAgent || '';
 const android = /Android/i.test(ua);
 const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const canWeb = !!code && senderSupport(window) === null;
+const castInfo = parseCast(params);
 for (const el of document.querySelectorAll('.tvName')) el.textContent = name;
+for (const el of document.querySelectorAll('.castNameText')) el.textContent = castInfo.castName || name;
 
 function appIntent() {
     const query = 'h=' + encodeURIComponent(params.h) + '&p=' + params.p + '&k=' + params.k + '&n=' + encodeURIComponent(name);
-    const fallback = location.origin + location.pathname + '?install=1';
+    const fallback = installFallback(location.origin + location.pathname, name, castInfo.cast, castInfo.castName);
     return 'intent://connect?' + query + '#Intent;scheme=officetvphone;package=' + APP_PACKAGE
         + ';S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end';
 }
@@ -94,7 +100,7 @@ function end(text, kind) {
 
 function problem(code, err) {
     if (code === 'tv') return (err && err.message) || 'The TV could not open the screen view.';
-    if (code === 'timeout') return name + ' did not answer. Scan the QR code on the TV again: it changes every time Office TV opens.';
+    if (code === 'timeout') return name + ' did not answer. Scan the QR code on the TV again: it changes after each meeting.';
     if (code === 'no_answer') return name + ' did not answer. Check that the TV is on and Office TV is open.';
     if (code === 'ice') return 'Could not reach ' + name + '. Put the phone on the same Wi-Fi as the TV, then try again.';
     if (code === 'network') return 'Screen sharing works only from a phone on the same Wi-Fi as ' + name + '. Connect to it, then try again.';
@@ -136,28 +142,47 @@ function share() {
 
 // ---------- page ----------
 
-if (ios) {
-    show('ios');
-} else if (canWeb) {
-    show('web');
+/** The Cast settings button: if the phone stays on this page (the brand blocks it), point to the steps. */
+function castButton() {
+    const btn = $('castBtn');
+    btn.href = CAST_SETTINGS_INTENT;
+    btn.addEventListener('click', () => {
+        const st = $('castStatus');
+        st.hidden = true;
+        let left = false;
+        const away = () => { left = true; };
+        document.addEventListener('visibilitychange', away, { once: true });
+        window.addEventListener('blur', away, { once: true });
+        setTimeout(() => {
+            document.removeEventListener('visibilitychange', away);
+            window.removeEventListener('blur', away);
+            if (left) return;
+            st.textContent = 'This phone did not open its Cast settings. Follow the steps below instead.';
+            st.dataset.kind = '';
+            st.hidden = false;
+        }, 1500);
+    });
+}
+
+const fromIntent = /[?&]install=1/.test(location.search);
+const view = phoneOptions({ android, ios, canWeb, validApp, hasHash: !!hash, fromInstall: fromIntent,
+    cast: castInfo.cast, castName: castInfo.castName });
+for (const id of view.show) show(id);
+window.__otvPhoneView = view; // for tests
+if (view.show.indexOf('noApp') >= 0) {
+    $('castName').textContent = castInfo.castName;
+    castButton();
+}
+if (view.noCastText) $('noCastText').textContent = view.noCastText;
+if (view.show.indexOf('web') >= 0) {
     $('webBtn').addEventListener('click', share);
-    if (android && validApp) {
-        $('appAlt').href = appIntent();
-        show('appAltRow');
-    }
-} else if (!android) {
-    show('desktop');
-} else {
-    show('castAlt');
-    show('install');
-    const fromIntent = /[?&]install=1/.test(location.search);
-    if (hash && !validApp) show('bad');
-    else if (hash && !fromIntent) {
-        const intent = appIntent();
-        $('openBtn').href = intent;
-        show('open');
-        $('install').querySelector('h1').textContent = 'Not installed yet?';
-        if (code) show('noWeb');
-        setTimeout(() => { location.href = intent; }, 50);
-    }
+    if (view.show.indexOf('appAltRow') >= 0) $('appAlt').href = appIntent();
+}
+if (view.show.indexOf('open') >= 0) {
+    const intent = appIntent();
+    $('openBtn').href = intent;
+    $('open').querySelector('h1').textContent = view.openTitle;
+    $('install').querySelector('h1').textContent = 'Not installed yet?';
+    if (code && view.autoOpenApp) show('noWeb');
+    if (view.autoOpenApp) setTimeout(() => { location.href = intent; }, 50);
 }

@@ -1,4 +1,5 @@
-// Office TV relay transports (PROTOCOL.md section 6). 4-digit codes (Office TV 3.6+): three public MQTT brokers
+// Office TV relay transports (PROTOCOL.md section 6). 4-digit codes (Office TV 3.6+; and 6-digit personal codes, 4.9+
+// line mode, on their TV code's topic): three public MQTT brokers
 // over WebSocket, all at once, plus the ntfy.sh event stream; publishing uses the brokers (no daily quota) and
 // ntfy only when no broker is connected. 10-symbol codes (older TVs): ntfy only, exactly as before.
 // The relays only ever carry the encrypted envelopes ("otv1...."); this module never sees a key.
@@ -19,7 +20,7 @@ export const MQTT_PREFIX = 'officetv/';
 export const MQTT_GRACE_MS = 1500;
 const RECONNECT_S = [1, 2, 4, 8, 16, 30, 60];
 const SEEN_MAX = 256;
-const SHORT = /^[0-9]{4}$/;
+const SHORT = /^[0-9]{4}([0-9]{2})?$/; // 4-digit TV codes and 6-digit personal codes (4.9+)
 
 /** Test override (the browser tests set it before the page loads): {brokers, ntfy} replace the defaults. */
 function override() {
