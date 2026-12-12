@@ -140,7 +140,7 @@ Status object:
 |---|---|
 | `name` | TV name (1–40 chars), set with **Rename TV** on the TV. Defaults to maker + model. |
 | `features` | What this app version supports. `["cast"]` in 3.0, `["cast","phone"]` since 3.3. |
-| `accessibility` | Full flavor: the Accessibility service is on. Always false in the lite flavor. |
+| `accessibility` | The Accessibility service is on. (`flavor` is always `"full"` since 5.0: one APK; 4.x "lite" APKs sent `"lite"` and false here.) |
 | `needsPermission` | Android 10+ only: true when the TV cannot open the cast screen while another app is in front (neither Accessibility nor "Display over other apps" is allowed). The TV's home screen shows the one-time setup. |
 | `keepAwake` | **Keep screen on** is enabled (default). |
 | `autoOpen` | 4.9+: how the last automatic opening at power-on / wake-up went: `"ok"` (Office TV was in front), `"blocked-setup"` (Android 10+ blocked it: the one-time setup is missing), `"lost-race"` (another app, usually the TV's launcher, stayed in front), `""` (none yet), or `"off"` (**When the TV turns on** is set to the TV's home). |
@@ -157,6 +157,7 @@ Status object:
 | `tvId` | 4.9+: this TV's permanent random id (16 chars `[a-z0-9]`, made once, never renewed, not even with a new code). Two TVs that answer one code have different ids. |
 | `lastProblem` | 4.9+: the last problem recorded on the TV, `"yyyy-MM-dd HH:mm <kind>"` in the TV's local time (at most 160 chars), `""` if none. Kinds: `unexpected`, `tv-restarted`, `renderer-crashed`, `renderer-killed`, `crash`, `native-crash`, `anr`, `low-memory`, `webview-update`, `killed` (README, "Problem report"). |
 | `problems7d` | 4.9+: number of problems in the last 7 days (int). The details are on the TV's Problem report. |
+| `sos` | 5.0+: `"active"` while an earthquake SOS or drill is on the TV (§12), else `""`. `features` lists `"sos"`. |
 
 Both fields are additive: older websites ignore them, older apps never send them. They never contain the TV code,
 the phone secret or session ids.
@@ -362,6 +363,14 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   (stereo 48 kHz 16-bit, amplitude 12000, `USAGE_MEDIA`, capture allowed) for up to 30 s on its own thread
   (`ms=0` stops it; a new tone replaces the one playing) and logs `tone=start|done|replaced|error`.
 
+- 5.0 (SOS, §12): `OTV_TEST sos=listener topic=…`, `sos=listening brokers=<n>/<total>[ ntfy]`,
+  `sos=message kind=<k> result=<STARTED|REPLACED|CLEARED|RECORDED|DUPLICATE|TOO_OLD|FUTURE|ALREADY_CLEARED|OLDER|LOWER_PRIORITY> retained=<b> via=<mqtt|ntfy|debug-api>`,
+  `sos=ignored reason=malformed|signature`, `sos=open screen=<S>`, `sos=screen resumed screen=<S>`, `sos=screen closed`,
+  `sos=siren playing usage=alarm why=<screen>`, `sos=siren off`, `sos=siren error …`. `POST /api/sos?key=<b64>&retained=0|1`
+  with a signed message as the body hands it to SosManager as if it came from the SOS topic; `key` registers a test public
+  key that this debug build then trusts next to the school key (release builds trust only `SosKeys`). The answer has
+  `screen` (`NONE`, `SOS`, `SOS_OLD`, `DRILL`, `CLEAR`), `siren` and `sos`; `GET /api/status` adds `sosScreen`,
+  `sosSiren`, `sosResumed` and `sosTransport`.
 - 4.9 (power-on): `OTV_TEST home=auto-open why=<boot|a11y at boot|screen on|user present|screensaver ended|launcher shown> result=<ok|blocked-setup|lost-race> tries=<n>`
   after the checks (or `… skip-<reason>` when nothing was opened, `… result=cancelled skip-<reason>`),
   `home=launcher shown pkg=<p>`, `home=other tv apps`, `a11y=watching <packages>`, and
@@ -530,4 +539,95 @@ MQTT blocked: about 7 ntfy messages per person (join + ack, turn, `cast start` +
 **Rollout.** Personal codes need a website that sends `queue`. Until one has contacted the TV (prefs
 `queue_site_seen`), the line card on the home screen says "Personal codes work with the updated Office TV website. Until
 then: TV code <####>, one laptop at a time; others are told the TV is busy." and still shows the personal codes.
+
+## 12. Earthquake SOS (Office TV 5.0)
+
+An admin's phone makes every Office TV of the school show an earthquake alarm, and only an admin's phone ends it. No
+server of our own: the message is signed with the school's key and goes through the public MQTT brokers of §6 (and
+ntfy). Code: `app/src/main/java/.../sos/` (pure Java: `SosKeys`, `SosCrypto`, `SosMessage`, `SosPolicy`),
+`relay/SosListener` (TV), `relay/SosPublisher` (phone), `SosManager`, `SosActivity`, `SirenPlayer` (TV), `AdminActivity`
+(phone), `tools/sos-keys.mjs` (the same crypto in JavaScript), `tv/admin.html` + `admin.js`. Test vectors:
+`tests/sos-vectors.json` (`node tools/sos-keys.mjs vectors`; its signing key is a throwaway, no private key is stored).
+
+**Keys.** One ECDSA P-256 key pair per school. TVs hold only the public key, compiled into the app
+(`SosKeys.PUBLIC_KEY`, X.509 SubjectPublicKeyInfo DER, base64url or base64). The private key (PKCS8 DER) exists offline
+with the school and on admin phones, there only encrypted with the admin's PIN. `schoolId` = the first 16 hex characters
+of SHA-256 over the public key's DER bytes. A build whose `SosKeys.PLACEHOLDER` is true has a public key whose private
+half was thrown away: nothing can be signed for it.
+
+**Topics.** MQTT `officetv/sos/<schoolId>` on every broker of §6; ntfy `otvsos<schoolId>`.
+
+**Message** (UTF-8 JSON, at most 1024 characters, sent as is: signed, not encrypted):
+
+```json
+{"v":1,"kind":"sos","id":"k3j9x0a2m1p4q8r2","ts":1760000000000,"by":"Principal","sig":"MEUCIQ…"}
+```
+
+| Field | Rule |
+|---|---|
+| `v` | 1 |
+| `kind` | `sos`, `clear` or `drill` |
+| `id` | 16 random characters `[a-z0-9]` |
+| `ts` | the admin phone's clock, ms since epoch |
+| `by` | the admin's label: 1–40 characters, trimmed, no `\|`, no control characters |
+| `sig` | ECDSA P-256 / SHA-256 signature, DER, base64url without padding (decoders accept base64 too), over the UTF-8 bytes of `v\|kind\|id\|ts\|by\|schoolId`, e.g. `1\|sos\|k3j9x0a2m1p4q8r2\|1760000000000\|Principal\|c92df918a43335b0` |
+
+**Admin phone → TVs.** `SosPublisher`: to every broker at once a CONNECT, SUBSCRIBE to the topic, PUBLISH QoS 0 with
+**RETAIN** (a TV that connects later gets the latest message at once; a `clear` replaces the retained `sos`), and a
+broker counts as "accepted" when the message comes back on its own subscription (QoS 0 has no acknowledgement); plus one
+`POST https://ntfy.sh/otvsos<schoolId>?firebase=no` (cached by ntfy for 12 h). The phone shows "N of 3 message servers
+accepted it, and ntfy.sh". Timeout 12 s.
+
+**TVs.** `SosListener` (owned by ControlService through SosManager): its own MQTT connection to every broker (not the
+relay client's, which restarts with every new TV code), subscribed to the SOS topic only. A broker's retained copy
+(PUBLISH with the retain flag, sent after each (re)subscribe) is a "stored copy". ntfy only as a fallback, when no
+broker has been connected for 60 s: one streaming `GET /otvsos<schoolId>/json?since=12h` (then `since=<last id>`),
+reconnecting after 30, 60, 120, 300 s (10 min after HTTP 429), closed as soon as a broker is back; messages ntfy received
+before the stream opened are stored copies. TVs never poll ntfy (one school IP for 500 TVs).
+
+**Checks and rules** (`SosPolicy`, pure Java, saved in prefs `sos_state` across restarts; the clock is the ntfy
+server's when the relay knows it, else the TV's):
+
+1. The signature with the compiled key (anything else is dropped silently).
+2. Each `id` once (the last 256; 64 are saved).
+3. `ts` more than 10 min in the future: refused.
+4. `clear`: ends the running alarm if its `ts` is newer than the alarm's, **whatever its age**; otherwise it is only
+   remembered (the newest clear's `ts`). No `sos` or `drill` with a `ts` at or before the newest clear ever starts.
+5. `sos` / `drill` delivered live: refused when more than 10 min old (a replay). Stored copies may be older: `sos` up to
+   12 h, `drill` up to 60 min.
+6. A newer `sos` replaces a running alarm; a `drill` never replaces an `sos`; an older message never replaces a newer.
+
+| What runs | Screen | Siren | Ends |
+|---|---|---|---|
+| `sos` | flashing red "EARTHQUAKE – SOS", "Leave the building calmly. Follow your teacher.", "भूकंप! शांति से बाहर निकलें।", "Sent by <by> at HH:MM" | until `ts` + 60 min (fail-safe) | `clear` (newer), or 12 h after `ts` |
+| `sos` stored copy over 60 min old | steady dark red "SOS was raised at HH:MM" | none | as above |
+| `drill` | the same, titled "DRILL – practice" | 60 s (none for a stored copy over 10 min old) | `clear`, or 60 min after `ts` |
+| `clear` that ended an alarm | green "All clear" | none | 30 s |
+
+What the TV does while something shows: a screen wake lock with ACQUIRE_CAUSES_WAKEUP; `SosActivity` (its own task,
+show-when-locked, turn-screen-on, immersive) over everything, started from the background with the usual Android 10+
+exemptions (Accessibility service or "Display over other apps"; else a full-screen alarm notification, best effort); a
+check every 3 s brings it back when something covers it; Back, OK, volume and all other keys are swallowed. The siren
+(`SirenPlayer`): AudioTrack, 22.05 kHz mono, 650–1500–650 Hz wail every 3.2 s, USAGE_ALARM, STREAM_ALARM and
+STREAM_MUSIC at their maximum (the old values are saved in prefs and put back when the siren stops, also after a crash),
+audio focus held. Every alarm and all clear is a CrashLog note; status `sos` (§5).
+
+**Admin set-up.** The admin QR code is
+`https://fs-office-tv.up.railway.app/admin.html#v=1&l=<label>&s=<salt>&i=<iv>&k=<ciphertext>` (all base64url without
+padding; the fragment never reaches a server). `admin.html` makes no requests and hands the query to the app as
+`officetv://admin/1?l=…&s=…&i=…&k=…` (an Android intent link with the install page as fallback); the app also handles the
+https link itself, like the TV's phone QR code (§10). Encryption: key = PBKDF2-HMAC-SHA256(PIN as UTF-8, salt (16 bytes),
+150,000 iterations, 32 bytes) (done with HmacSHA256 in the app: Android has PBKDF2WithHmacSHA256 only from API 26);
+AES-256-GCM, 12-byte IV, 128-bit tag, AAD = UTF-8 `officetv/admin/v1:` + label; plaintext = the PKCS8 private key. The
+app checks the PIN by decrypting, and that the key signs for the compiled public key, then stores the still-encrypted
+`l=&s=&i=&k=` (prefs `sos_admin`). Every action decrypts it again with the PIN (in memory, for that action only). After 5
+wrong PINs in a row the phone waits 60 s. "Create admin QR" re-encrypts the key under the new admin's label and 6-digit
+PIN with a new salt and IV. The PIN screens and the QR code are FLAG_SECURE (no screenshots).
+
+**Security notes.** Only holders of the private key can make a valid message, so nobody else can start or stop an
+alarm. The brokers are public: anyone can delete or overwrite the retained copy or block delivery, and anyone can replay a
+real message; the id, time and clear rules above limit replays to "an SOS that was raised in the last 12 hours and
+never cleared, on a TV that did not see its clear". A 6-digit PIN does not stop an offline guessing attack on a copied
+admin QR code (150,000 PBKDF2 iterations make it slower, not impossible): the QR code must be handled like the key
+itself.
 

@@ -1280,8 +1280,7 @@ final class CrashLog {
     /** "App: ...\nAndroid: ...\nModel: ...\n" (works where android.os.Build is not available, e.g. JVM tests). */
     private static String header() {
         StringBuilder b = new StringBuilder();
-        b.append("App: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(") ")
-                .append(BuildConfig.FLAVOR).append('\n');
+        b.append("App: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n");
         try {
             b.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         } catch (Throwable t) {

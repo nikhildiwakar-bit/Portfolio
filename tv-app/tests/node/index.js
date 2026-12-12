@@ -17,3 +17,4 @@ import './conflict.test.mjs';
 import './queue.test.mjs';
 import './syntax-guard.test.mjs';
 import './personal-codes.test.mjs';
+import './sos-keys.test.mjs';

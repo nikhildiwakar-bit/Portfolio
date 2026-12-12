@@ -12,8 +12,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Full flavor only (the lite manifest removes it). While this service is enabled, Android 10+ allows Office TV to
- * open its cast screen from the background when a laptop starts sharing, and to come back to the front when the
+ * Optional (Office TV 5.0 has one APK; where Android blocks this service, "Display over other apps" allows the same
+ * background starts). While this service is enabled, Android 10+ allows Office TV to open its cast screen (and the
+ * earthquake SOS screen) from the background when a laptop starts sharing, and to come back to the front when the
  * TV is switched on (AutoOpen). It reads no window content and performs no actions. It receives only one kind of
  * event, "a window appeared", and only from the TV's home screen apps (launchers), so it can tell when a launcher
  * takes the screen right after the TV was switched on (see a11y_config and onServiceConnected).

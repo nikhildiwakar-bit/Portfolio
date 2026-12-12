@@ -37,6 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   POST /api/tone?ms=8000                   plays a 440 Hz test tone (USAGE_MEDIA) for that long (ms=0 stops
  *                                            it), for the phone sound test (tv-app/ci/phone-smoke.sh)
  *   POST /api/other-tv-apps                  does what the home screen's "Other TV apps" button does
+ *   POST /api/sos?key=<b64>&retained=0|1     Office TV 5.0: body = a signed SOS message, handled as if it came from
+ *                                            the SOS topic; key (optional) = a test public key (X.509, base64url) that
+ *                                            this debug build trusts from now on next to the school's key
  * </pre>
  */
 final class DebugHooks {
@@ -189,6 +192,9 @@ final class DebugHooks {
                 final Context a = app;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> HomeScreen.leaveForTvApps(a));
                 out = Actions.result(true, "Opening the TV's own apps.");
+            } else if (method.equals("POST") && route.equals("/api/sos")) {
+                status = 200;
+                out = sos(path, new String(body, 0, got, "UTF-8"));
             } else if (method.equals("POST") && route.equals("/api/cmd")) {
                 status = 200;
                 JSONObject req = new JSONObject(new String(body, 0, got, "UTF-8"));
@@ -209,6 +215,45 @@ final class DebugHooks {
         }
     }
 
+    /** Debug builds only: a public key the smoke test made (its private half stays on the CI runner). */
+    private static volatile java.security.PublicKey sosTestKey;
+
+    static java.security.PublicKey sosTestKey() {
+        return sosTestKey;
+    }
+
+    /** POST /api/sos: registers the test key (if given), then hands the body to SosManager like a received message. */
+    private static JSONObject sos(String path, String text) throws Exception {
+        String key = queryString(path, "key");
+        if (key != null && !key.isEmpty()) sosTestKey = com.nikhil.officetv.sos.SosCrypto.publicKey(key);
+        if (text != null && !text.trim().isEmpty()) {
+            SosManager.received(text.trim(), queryInt(path, "retained", 0) == 1, "debug-api");
+        }
+        SosManager.View v = SosManager.view();
+        JSONObject o = Actions.result(true, "SOS message handled.");
+        o.put("screen", v.screen.name());
+        o.put("siren", v.siren);
+        o.put("sos", SosManager.status());
+        return o;
+    }
+
+    /** A string query parameter of a request path, URL-decoded, or null. */
+    private static String queryString(String path, String name) {
+        int q = path.indexOf('?');
+        if (q < 0) return null;
+        for (String kv : path.substring(q + 1).split("&")) {
+            int e = kv.indexOf('=');
+            if (e > 0 && kv.substring(0, e).equals(name)) {
+                try {
+                    return java.net.URLDecoder.decode(kv.substring(e + 1), "UTF-8");
+                } catch (java.io.UnsupportedEncodingException ex) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
     private static JSONObject status() throws Exception {
         JSONObject s = Commands.status(app);
         s.put("code", Prefs.pairCode(app));
@@ -225,6 +270,11 @@ final class DebugHooks {
         s.put("inForeground", OfficeTvApp.inForeground());
         s.put("resumed", OfficeTvApp.resumed());
         s.put("leftOnPurpose", AutoOpen.hasLeftOnPurpose());
+        SosManager.View sv = SosManager.view(); // Office TV 5.0
+        s.put("sosScreen", sv.screen.name());
+        s.put("sosSiren", sv.siren);
+        s.put("sosResumed", SosActivity.resumed());
+        s.put("sosTransport", SosManager.transport());
         return s;
     }
 

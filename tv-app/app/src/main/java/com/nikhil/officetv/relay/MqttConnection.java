@@ -37,8 +37,11 @@ final class MqttConnection {
         /** Subscribed: publishes go out from now on. Called on the reading thread. */
         void onUp(MqttConnection c);
 
-        /** A QoS 0 message on our topic (UTF-8 payload). Called on the reading thread. */
-        void onMessage(String text);
+        /**
+         * A QoS 0 message on our topic (UTF-8 payload). retained: the broker's stored copy, sent because we just
+         * subscribed (MQTT retain flag; Office TV 5.0 SOS). Called on the reading thread.
+         */
+        void onMessage(String text, boolean retained);
     }
 
     // Timings; set by MqttBrokers (tests shorten them).
@@ -158,7 +161,7 @@ final class MqttConnection {
                 if (!up) return;
                 String t = new String(p.body, 2, tlen, Pairing.UTF8);
                 if (!t.equals(topic)) return;
-                l.onMessage(new String(p.body, off, p.body.length - off, Pairing.UTF8));
+                l.onMessage(new String(p.body, off, p.body.length - off, Pairing.UTF8), (p.flags & 1) != 0);
                 return;
             }
             case PUBREL:
@@ -176,9 +179,17 @@ final class MqttConnection {
 
     /** QoS 0 publish to our topic. False when not connected or the write failed (the connection is then closed). */
     boolean publish(String text) {
+        return publish(text, false);
+    }
+
+    /**
+     * The same, with the retain flag (Office TV 5.0 SOS): the broker keeps the message as the topic's latest and
+     * sends it to every later subscriber.
+     */
+    boolean publish(String text, boolean retain) {
         if (!isUp()) return false;
         try {
-            ws.sendBinary(publishPacket(topic, text));
+            ws.sendBinary(publishPacket(topic, text, retain));
             return true;
         } catch (IOException | RuntimeException e) {
             fail("Could not send to the broker.");
@@ -341,7 +352,12 @@ final class MqttConnection {
 
     /** PUBLISH at QoS 0, retain 0 (no packet id). */
     static byte[] publishPacket(String topic, String text) {
-        return packet(PUBLISH, 0, lp(topic), text.getBytes(Pairing.UTF8));
+        return publishPacket(topic, text, false);
+    }
+
+    /** PUBLISH at QoS 0 with or without the retain flag (no packet id). */
+    static byte[] publishPacket(String topic, String text, boolean retain) {
+        return packet(PUBLISH, retain ? 1 : 0, lp(topic), text.getBytes(Pairing.UTF8));
     }
 
     private static byte[] ack(int type, int id) {

@@ -16,6 +16,8 @@ on:
       - 'tv/phone.js'
       - 'tv/*.js'
       - 'tv-app/tests/node/**'
+      - 'tv-app/tests/sos-vectors.json'
+      - 'tv-app/tools/**'
       - 'tv-app/turn-worker/**'
       - '.github/workflows/tv-app-test.yml'
   workflow_dispatch:
@@ -69,16 +71,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APKs
+      - name: Build debug APK (one APK since 5.0)
         working-directory: tv-app
-        run: gradle --no-daemon assembleFullDebug assembleLiteDebug
+        run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: debug-apks
           if-no-files-found: error
-          path: |
-            tv-app/app/build/outputs/apk/full/debug/app-full-debug.apk
-            tv-app/app/build/outputs/apk/lite/debug/app-lite-debug.apk
+          path: tv-app/app/build/outputs/apk/debug/app-debug.apk
 
   emulator:
     needs: build-debug
@@ -88,17 +88,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 21, target: default,     arch: x86,    flavor: full, grant: a11y }
-          - { api: 24, target: default,     arch: x86,    flavor: full, grant: a11y }
-          - { api: 26, target: default,     arch: x86_64, flavor: full, grant: a11y }
-          - { api: 29, target: default,     arch: x86_64, flavor: full, grant: a11y, phone: 1 }
-          - { api: 30, target: google_apis, arch: x86_64, flavor: full, grant: a11y, phone: 1 }
-          - { api: 33, target: google_apis, arch: x86_64, flavor: full, grant: a11y, phone: 1 }
-          - { api: 34, target: google_apis, arch: x86_64, flavor: full, grant: a11y, phone: 1 }
-          - { api: 30, target: android-tv,  arch: x86,    flavor: full, grant: a11y }
-          - { api: 30, target: google_apis, arch: x86_64, flavor: lite, grant: overlay }
-          - { api: 34, target: google_apis, arch: x86_64, flavor: lite, grant: overlay }
-    name: api${{ matrix.api }}-${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.flavor }}
+          - { api: 21, target: default,     arch: x86,    grant: a11y }
+          - { api: 24, target: default,     arch: x86,    grant: a11y }
+          - { api: 26, target: default,     arch: x86_64, grant: a11y }
+          - { api: 29, target: default,     arch: x86_64, grant: a11y, phone: 1 }
+          - { api: 30, target: google_apis, arch: x86_64, grant: a11y, phone: 1 }
+          - { api: 33, target: google_apis, arch: x86_64, grant: a11y, phone: 1 }
+          - { api: 34, target: google_apis, arch: x86_64, grant: a11y, phone: 1 }
+          - { api: 30, target: android-tv,  arch: x86,    grant: a11y }
+          # The same APK on TVs where Android blocks the Accessibility service (what the 4.x "lite" jobs covered):
+          # only "Display over other apps" is granted.
+          - { api: 30, target: google_apis, arch: x86_64, grant: overlay }
+          - { api: 34, target: google_apis, arch: x86_64, grant: overlay }
+    name: api${{ matrix.api }}-${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.grant }}
     env:
       OTV_OUT: ci-out
     steps:
@@ -127,12 +129,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           # Then, where matrix.phone is set: phone mirroring end to end on the same emulator (sender and receiver in one app).
-          script: r=0; bash tv-app/ci/smoke.sh apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk ${{ matrix.flavor }} ${{ matrix.grant }} || r=1; if [ "${{ matrix.phone }}" = 1 ]; then bash tv-app/ci/phone-smoke.sh || r=1; fi; exit $r
+          script: r=0; bash tv-app/ci/smoke.sh apk/app-debug.apk ${{ matrix.grant }} || r=1; if [ "${{ matrix.phone }}" = 1 ]; then bash tv-app/ci/phone-smoke.sh || r=1; fi; exit $r
       - name: Upload ci-out
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-out-api${{ matrix.api }}-${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.flavor }}
+          name: ci-out-api${{ matrix.api }}-${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.grant }}
           path: ci-out
           if-no-files-found: warn
 

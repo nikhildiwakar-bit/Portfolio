@@ -4,6 +4,7 @@
 PKG=com.nikhil.officetv
 MAIN_ACT="$PKG/$PKG.MainActivity"
 CAST_ACT="$PKG/$PKG.CastActivity"
+SOS_ACT="$PKG/$PKG.SosActivity"
 NOT_AVAILABLE='This feature is not available on this TV app version.'
 SITE='fs-office-tv.up.railway.app'
 ADB=${ADB:-adb}
@@ -128,6 +129,7 @@ resumed_any() { RESUMED=$(resumed_activity); [ -n "$RESUMED" ]; }
 resumed_is_ours() { RESUMED=$(resumed_activity); [ "${RESUMED%%/*}" = "$PKG" ]; }
 resumed_is_main() { RESUMED=$(resumed_activity); [ "$RESUMED" = "$MAIN_ACT" ]; }
 resumed_is_cast() { RESUMED=$(resumed_activity); [ "$RESUMED" = "$CAST_ACT" ]; }
+resumed_is_sos() { RESUMED=$(resumed_activity); [ "$RESUMED" = "$SOS_ACT" ]; }
 resumed_is_home() { RESUMED=$(resumed_activity); [ -n "$RESUMED" ] && is_home "$RESUMED"; }
 resumed_not_ours() { RESUMED=$(resumed_activity); [ -n "$RESUMED" ] && [ "${RESUMED%%/*}" != "$PKG" ]; }
 

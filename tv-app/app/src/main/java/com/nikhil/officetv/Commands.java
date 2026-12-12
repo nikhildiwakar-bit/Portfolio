@@ -208,9 +208,11 @@ final class Commands implements RelayClient.SlotHandler {
         o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
         o.put("android", Build.VERSION.RELEASE);
         o.put("appVersion", BuildConfig.VERSION_NAME);
-        o.put("flavor", BuildConfig.FLAVOR);
+        // Office TV 5.0 has one APK (the "lite" flavor is gone); "full" stays for websites that read it.
+        o.put("flavor", "full");
         org.json.JSONArray features = new org.json.JSONArray().put("cast");
         if (PhoneServer.ENABLED) features.put("phone");
+        features.put("sos");
         o.put("features", features);
         o.put("phone", PhoneServer.ENABLED);
         o.put("phonePort", PhoneServer.port());
@@ -230,6 +232,8 @@ final class Commands implements RelayClient.SlotHandler {
         // permanent id (never renewed): two TVs answering one code differ in it. Older websites ignore both.
         o.put("busy", CastActivity.liveBlocking() || PhoneServer.current() != null);
         o.put("tvId", Prefs.tvId(c));
+        // 5.0+ (additive): "active" while an earthquake SOS or drill is on this TV, else "".
+        o.put("sos", SosManager.status());
         putProblems(o, c);
         lineStatus(c, o, features);
         return o;

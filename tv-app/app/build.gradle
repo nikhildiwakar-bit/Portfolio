@@ -10,8 +10,8 @@ android {
         applicationId 'com.nikhil.officetv'
         minSdk 21
         targetSdk 33
-        versionCode 30
-        versionName '4.9'
+        versionCode 31
+        versionName '5.0'
     }
 
     // One shared key so every new build installs as an update over the old one.
@@ -41,17 +41,9 @@ android {
         buildConfig true
     }
 
-    flavorDimensions 'edition'
-    productFlavors {
-        full {
-            dimension 'edition'
-        }
-        // Same app without the Accessibility service, for TVs where Play Protect or "Restricted setting"
-        // blocks it. It opens the cast screen with "Display over other apps" instead.
-        lite {
-            dimension 'edition'
-        }
-    }
+    // Office TV 5.0: one APK (the "lite" flavor without the Accessibility service is gone: the same APK falls back to
+    // "Display over other apps" where Play Protect or "Restricted setting" blocks the service). Outputs:
+    // build/outputs/apk/release/app-release.apk and build/outputs/apk/debug/app-debug.apk.
 
     // The website's receiver page and scripts, bundled (copyReceiverAssets below): CastActivity serves them for
     // the website's own https URLs, so the cast screen opens at once and without the internet.

@@ -3,7 +3,7 @@
 # and org.json. Exit 0 only if everything passed.
 #
 #   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest,
-#                                LineModelTest and (with ANDROID_ALL_JAR) CommandsTest, CodeLifetimeTest,
+#                                LineModelTest, SosCryptoTest, SosPolicyTest, SosPubSubTest and (with ANDROID_ALL_JAR) CommandsTest, CodeLifetimeTest,
 #                                AutoOpenPolicyTest and CrashLogTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
 #   run.sh e2e <relay> <code> [--trust cert.pem]   run the stand-in TV (E2EHarness)
@@ -21,8 +21,10 @@ ANDROID_ALL_JAR=${ANDROID_ALL_JAR:-/tmp/claude-0/android-all-13-robolectric-9030
 RELAY_SRC="$APP/app/src/main/java/com/nikhil/officetv/relay"
 MIRROR_SRC="$APP/app/src/main/java/com/nikhil/officetv/mirror"
 LINE_SRC="$APP/app/src/main/java/com/nikhil/officetv/line"
+SOS_SRC="$APP/app/src/main/java/com/nikhil/officetv/sos"
 ZXING_JAR=${ZXING_JAR:-/tmp/claude-0/core-3.3.0.jar}
 VECTORS=${VECTORS:-$APP/tests/vectors.json}
+SOS_VECTORS=${SOS_VECTORS:-$APP/tests/sos-vectors.json}
 [ -f "$ORGJSON_JAR" ] || { echo "org.json jar not found: $ORGJSON_JAR (set ORGJSON_JAR)"; exit 1; }
 
 OUT=$(mktemp -d)
@@ -35,7 +37,7 @@ filtered() {
 }
 
 # Relay and mirror code must build for Android (Java 8 language level, no android.* imports).
-if grep -n '^import android\.' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java "$LINE_SRC"/*.java; then echo "relay/mirror/line packages must not import android.*"; exit 1; fi
+if grep -n '^import android\.' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java "$LINE_SRC"/*.java "$SOS_SRC"/*.java; then echo "relay/mirror/line/sos packages must not import android.*"; exit 1; fi
 # APIs missing on Android API 21 (compile-check.sh builds against the API 33 jar, so it cannot catch these).
 if grep -nE 'java\.util\.Base64|String\.join|getOrDefault|putIfAbsent|computeIfAbsent|\.forEach\(|\.stream\(|java\.util\.function|Optional<|java\.time|requireNonNullElse|\.removeIf\(|List\.of\(|Map\.of\(|Set\.of\(|\.readAllBytes\(|\.isBlank\(|\.repeat\(|Math\.(floorMod|floorDiv|addExact|multiplyExact|toIntExact)|Long\.hashCode|Integer\.toUnsignedString|\.chars\(\)' "$RELAY_SRC"/*.java "$MIRROR_SRC"/*.java "$LINE_SRC"/*.java; then
   echo "API newer than Android 21 used in the relay, mirror or line package"; exit 1
@@ -53,6 +55,10 @@ filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d
   "$LINE_SRC"/*.java || { echo "line package did not compile"; exit 1; }
 filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d "$OUT/classes" \
   "$MIRROR_SRC"/*.java || { echo "mirror package did not compile"; exit 1; }
+filtered javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -Werror -d "$OUT/classes" -cp "$ORGJSON_JAR" \
+  "$SOS_SRC"/*.java || { echo "sos package did not compile"; exit 1; }
+filtered javac -encoding UTF-8 -nowarn -d "$OUT/classes" -cp "$OUT/classes:$ORGJSON_JAR" "$HERE"/sos/*.java \
+  || { echo "sos tests did not compile"; exit 1; }
 filtered javac -encoding UTF-8 -nowarn -d "$OUT/classes" -cp "$OUT/classes" "$HERE"/mirror/*.java \
   || { echo "mirror tests did not compile"; exit 1; }
 filtered javac -encoding UTF-8 -nowarn -d "$OUT/classes" -cp "$OUT/classes:$ORGJSON_JAR" "$HERE"/line/*.java \
@@ -82,10 +88,15 @@ suite "ProbeTest (two TVs on one code: the code check and passive detection)" -c
 suite "MqttTest (WebSocket + MQTT client against a fake broker)" -cp "$CP" $PKG.MqttTest
 suite "MirrorProtocolTest (phone mirroring handshake and framing)" -cp "$OUT/classes" com.nikhil.officetv.mirror.MirrorProtocolTest
 suite "LineModelTest (many laptops in a line, fake clock)" -cp "$CP" com.nikhil.officetv.line.LineModelTest
+suite "SosCryptoTest (5.0 earthquake SOS: signatures, admin QR, vectors shared with tools/sos-keys.mjs)" -cp "$CP" com.nikhil.officetv.sos.SosCryptoTest "$SOS_VECTORS"
+suite "SosPolicyTest (5.0 earthquake SOS rules, fake clock)" -cp "$CP" com.nikhil.officetv.sos.SosPolicyTest
+suite "SosPubSubTest (5.0 SOS publish with retain, TV subscription, ntfy fallback)" -cp "$CP" $PKG.SosPubSubTest
 if [ -f "$ANDROID_ALL_JAR" ]; then
   suite "VectorsTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" $PKG.VectorsTest "$VECTORS"
   suite "RelayClientTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" $PKG.RelayClientTest
   suite "LineModelTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" com.nikhil.officetv.line.LineModelTest
+  suite "SosCryptoTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" com.nikhil.officetv.sos.SosCryptoTest "$SOS_VECTORS"
+  suite "SosPolicyTest with Android's org.json" -cp "$OUT/classes:$ANDROID_ALL_JAR" com.nikhil.officetv.sos.SosPolicyTest
   # The app's command contract: app sources (main + release) compiled against android-all with stub R/BuildConfig.
   APPSRC="$APP/app/src"
   STUB="$OUT/app/stub/com/nikhil/officetv"
@@ -104,7 +115,6 @@ public final class BuildConfig {
   public static final boolean DEBUG = false;
   public static final String APPLICATION_ID = "com.nikhil.officetv";
   public static final String BUILD_TYPE = "release";
-  public static final String FLAVOR = "full";
   public static final int VERSION_CODE = 9;
   public static final String VERSION_NAME = "3.0";
 }

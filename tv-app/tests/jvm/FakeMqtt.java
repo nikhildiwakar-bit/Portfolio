@@ -50,6 +50,10 @@ final class FakeMqtt implements Closeable {
     volatile int splitAt;
     volatile boolean fragment;
 
+    /** Retained message per topic (Office TV 5.0 SOS): set by a PUBLISH with the retain flag, sent on SUBSCRIBE. */
+    final Map<String, String> retained = Collections.synchronizedMap(new HashMap<>());
+    /** Every client PUBLISH with the retain flag: {topic, text}. */
+    final List<String[]> retainedPublishes = Collections.synchronizedList(new ArrayList<>());
     /** Every client PUBLISH: {topic, text, clientId}. */
     final List<String[]> published = Collections.synchronizedList(new ArrayList<>());
     /** Every CONNECT: protocol, level, flags, keepAlive, clientId, extra (bytes after the client id). */
@@ -454,6 +458,17 @@ final class FakeMqtt implements Closeable {
                 ack[3] = (byte) id;
                 System.arraycopy(cs, 0, ack, 4, cs.length);
                 c.sendPacket(ack);
+                if (!refuseSubscribe) {
+                    // MQTT 3.1.1: the retained message of each new subscription, with the retain flag set.
+                    for (String t : new ArrayList<>(c.topics)) {
+                        String r = retained.get(t);
+                        if (r != null) {
+                            byte[] pk = publishBytes(t, r, 0, 0);
+                            pk[0] |= 1;
+                            c.sendPacket(pk);
+                        }
+                    }
+                }
                 return true;
             }
             case PUBLISH: {
@@ -463,6 +478,11 @@ final class FakeMqtt implements Closeable {
                 int o = 2 + tl + (qos > 0 ? 2 : 0);
                 String text = new String(b, o, b.length - o, StandardCharsets.UTF_8);
                 published.add(new String[] {topic, text, c.id});
+                if ((flags & 1) != 0) {
+                    retainedPublishes.add(new String[] {topic, text});
+                    if (text.isEmpty()) retained.remove(topic);
+                    else retained.put(topic, text);
+                }
                 deliver(topic, publishBytes(topic, text, 0, 0));
                 return true;
             }

@@ -16,7 +16,7 @@ import android.os.SystemClock;
 
 /**
  * Keeps Office TV ready for screen sharing in the background: a foreground service that holds the relay
- * connection, a Wi-Fi lock (so the connection survives Wi-Fi power saving) and, if "Keep screen on" is
+ * connection, the earthquake SOS subscription (Office TV 5.0, SosManager), a Wi-Fi lock (so the connection survives Wi-Fi power saving) and, if "Keep screen on" is
  * enabled, a screen wake lock.
  */
 public class ControlService extends Service {
@@ -69,6 +69,7 @@ public class ControlService extends Service {
         applyKeepAwake();
         RelayManager.start(this);
         PhoneServer.start(this);
+        SosManager.start(this);
         DebugHooks.start(this);
         ServiceJob.schedule(this);
         watchScreenOn();
@@ -91,6 +92,7 @@ public class ControlService extends Service {
         goForeground();
         RelayManager.start(this);
         PhoneServer.start(this);
+        SosManager.start(this);
         DebugHooks.start(this);
         return START_STICKY;
     }
@@ -158,6 +160,7 @@ public class ControlService extends Service {
         screenOn = null;
         RelayManager.stop();
         PhoneServer.stop();
+        SosManager.stop();
         DebugHooks.stop();
         synchronized (this) {
             try {

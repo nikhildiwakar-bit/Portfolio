@@ -316,6 +316,19 @@ public final class RelayClient {
         return brokerUrls.length > 0;
     }
 
+    /**
+     * Office TV 5.0 (SOS age checks): now by the ntfy server's clock when it is known (stream open/keepalive, or the
+     * Date header of a code check), else the TV's own clock.
+     */
+    public long serverNowMs() {
+        return System.currentTimeMillis() + (serverClockKnown ? serverOffsetMs : 0);
+    }
+
+    /** True once the ntfy server's clock is known (see {@link #serverNowMs}). */
+    public boolean serverClockKnown() {
+        return serverClockKnown;
+    }
+
     /** MQTT brokers connected right now (0 for 10-symbol codes and while stopped). */
     public int brokersConnected() {
         MqttBrokers b = currentBrokers();

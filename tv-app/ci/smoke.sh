@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Office TV smoke test on a running emulator/device (debug APK: it logs OTV_TEST lines and has a loopback test API).
 #
-#   smoke.sh <apk> <flavor: full|lite> <grant: a11y|overlay|both|none>
+#   smoke.sh <apk> <grant: a11y|overlay|both|none>
 #
 # grant: how the app is allowed to open the cast screen from the background on Android 10+:
-#   a11y = enable RemoteA11yService (full only), overlay = "Display over other apps", both, none.
+#   a11y = enable RemoteA11yService, overlay = "Display over other apps" (what TVs use where Android blocks the
+#   Accessibility service; Office TV 5.0 has one APK, the "lite" APK is gone), both, none.
+# (The 4.x form "smoke.sh <apk> full <grant>" is still accepted.)
 # Env: OTV_OUT (default ci-out), ADB, OTV_WAIT (seconds to wait for the OTV_TEST line, default 60),
 #      OTV_RELAY (default https://ntfy.sh), NODE (default node).
 # Checks: install, launch, home screen (code, link, no overlapping text), no crash/ANR, removed features answer
@@ -12,7 +14,8 @@
 # laptop but replaced by the same browser (4.9), Back, stop), the relay reaches CONNECTED, a real encrypted ping +
 # cast start/stop through ntfy.sh (relay-cast.mjs), Office TV coming to the front after standby/wake-up and power-on
 # (never waking a sleeping TV, no bounce-back after "Other TV apps", Back stays on the home screen), restarts (the TV
-# code and tvId are kept, 4.9).
+# code and tvId are kept, 4.9), and the earthquake SOS (5.0): a signed drill through the debug API opens SosActivity
+# with the siren, Back/Home cannot end it, replays and bad signatures are ignored, a signed clear ends it.
 # Writes $OTV_OUT/results.txt (PASS/FAIL/WARN lines), screenshots, UI dumps, logcat.txt and otv-test.env.
 # Exit 0 only if no check failed. Network problems and relay limits (HTTP 429) are warnings, not failures.
 set -u
@@ -20,15 +23,17 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
 
 APK=${1:-}
-FLAVOR=${2:-full}
-GRANT=${3:-a11y}
+usage() { echo "usage: smoke.sh <apk> <a11y|overlay|both|none>" >&2; exit 2; }
+case ${2:-} in
+    full) shift ;;  # 4.x callers passed the flavor here
+    lite) echo "Office TV 5.0 has no lite APK; test the one APK with grant=overlay" >&2; exit 2 ;;
+esac
+GRANT=${2:-a11y}
 RELAY=${OTV_RELAY:-https://ntfy.sh}
 NODE=${NODE:-node}
-usage() { echo "usage: smoke.sh <apk> <full|lite> <a11y|overlay|both|none>" >&2; exit 2; }
+SOS_TOOL="$HERE/../tools/sos-keys.mjs"
 [ -f "$APK" ] || { echo "APK not found: $APK" >&2; usage; }
-case $FLAVOR in full | lite) ;; *) usage ;; esac
 case $GRANT in a11y | overlay | both | none) ;; *) usage ;; esac
-case $FLAVOR:$GRANT in lite:a11y | lite:both) echo "the lite APK has no accessibility service" >&2; exit 2 ;; esac
 
 A11Y_COMP="$PKG/.RemoteA11yService"
 FAILS_BEFORE=$(fail_count)
@@ -42,7 +47,7 @@ trap cleanup EXIT
 finish() {
     local n=$(( $(fail_count) - FAILS_BEFORE ))
     echo
-    echo "== smoke.sh summary ($FLAVOR, grant=$GRANT, API ${SDK:-?}${IS_TV:+, tv=$IS_TV})"
+    echo "== smoke.sh summary (grant=$GRANT, API ${SDK:-?}${IS_TV:+, tv=$IS_TV})"
     grep -E '^(PASS|FAIL|WARN)' "$RESULTS" | tail -n +1
     if [ "$n" -gt 0 ]; then echo "SMOKE FAIL ($n failed)"; exit 1; fi
     echo "SMOKE PASS"
@@ -142,8 +147,8 @@ esac
 pkgdump=$(S dumpsys package "$PKG")
 printf '%s\n' "$pkgdump" > "$OUT/dumpsys-package.txt"
 if printf '%s\n' "$pkgdump" | grep -q 'RemoteA11yService'; then HAS_A11Y=1; else HAS_A11Y=0; fi
-if [ "$FLAVOR" = full ] && [ "$HAS_A11Y" = 0 ]; then fail "full APK must contain RemoteA11yService"; fi
-if [ "$FLAVOR" = lite ] && [ "$HAS_A11Y" = 1 ]; then fail "lite APK must not contain RemoteA11yService"; fi
+if [ "$HAS_A11Y" = 0 ]; then fail "the APK must contain RemoteA11yService (one APK since 5.0)"; fi
+printf '%s\n' "$pkgdump" | grep -q 'SosActivity' || fail "the APK must contain SosActivity (5.0)"
 for gone in ViewerActivity ScreenCaptureActivity FilesProvider; do
     if printf '%s\n' "$pkgdump" | grep -q "$gone"; then fail "removed component still in the APK: $gone"; fi
 done
@@ -185,8 +190,10 @@ cp "$HTTP_BODY" "$OUT/http/status-1.json"
 ver=$(jget "$HTTP_BODY" appVersion)
 case $ver in '' | '!json') fail "status has no appVersion: $(head -c 300 "$HTTP_BODY")" ;; *) pass "status: $(head -c 400 "$HTTP_BODY")" ;; esac
 fl=$(jget "$HTTP_BODY" flavor)
-if [ "$fl" = "$FLAVOR" ]; then pass "status flavor is $fl"; else fail "status flavor is '$fl', expected $FLAVOR"; fi
+if [ "$fl" = full ]; then pass "status flavor is $fl (one APK)"; else fail "status flavor is '$fl', expected full"; fi
 case ",$(jget "$HTTP_BODY" features)," in *,cast,*) pass "status lists the cast feature" ;; *) fail "status.features has no 'cast'" ;; esac
+case ",$(jget "$HTTP_BODY" features)," in *,sos,*) pass "status lists the sos feature (5.0)" ;; *) fail "status.features has no 'sos'" ;; esac
+if grep -q '"sos":""' "$HTTP_BODY"; then pass "status.sos is empty (no alarm)"; else fail "status.sos is not \"\": $(jget "$HTTP_BODY" sos)"; fi
 TV_ID=$(jget "$HTTP_BODY" tvId)
 if printf '%s' "$TV_ID" | grep -qE '^[a-z0-9]{16}$'; then pass "status has the TV's permanent tvId ($TV_ID)"; else fail "status.tvId is '$TV_ID'"; fi
 WEBVIEW_OK=$(jget "$HTTP_BODY" webviewOk)
@@ -394,6 +401,87 @@ else
 fi
 crash_scan "line mode"
 
+# ---------------------------------------------------------------- 5.0 earthquake SOS (debug API, signed with a throwaway key)
+# The debug API trusts a public key made here (its private half stays on the runner, in $OUT/sos, deleted below) and
+# hands signed messages to SosManager as if they came from the SOS topic. Checks: drill -> SosActivity on top with the
+# siren (OTV_TEST sos=siren playing), status sos=active, Back and Home cannot end it, a replay and a forged message are
+# ignored, a live message 20 minutes old is refused, a clear newer than the drill -> green "All clear" -> gone.
+sos_post() { # sos_post <json> [query]: POST /api/sos; sets SOS_SCREEN
+    http POST "/api/sos?key=$SOS_PUB${2:+&$2}" "$1" >/dev/null
+    cp "$HTTP_BODY" "$OUT/http/sos-$(date +%s%N).json"
+    SOS_SCREEN=$(jget "$HTTP_BODY" screen)
+}
+sos_sign() { "$NODE" "$SOS_TOOL" sign --kind "$1" --label "CI admin" --private "$OUT/sos/key.txt" ${2:+--ts "$2"}; }
+mkdir -p "$OUT/sos"
+if "$NODE" "$SOS_TOOL" generate > "$OUT/sos/key.txt" 2>/dev/null && SOS_PUB=$(sed -nE 's/^PUBLIC +//p' "$OUT/sos/key.txt") && [ -n "$SOS_PUB" ]; then
+    go_home >/dev/null
+    m=$(log_lines)
+    DRILL=$(sos_sign drill)
+    sos_post "$DRILL"
+    if [ "$SOS_SCREEN" = DRILL ]; then pass "signed drill accepted (screen DRILL)"; else fail "signed drill: screen '$SOS_SCREEN': $(head -c 300 "$HTTP_BODY")"; fi
+    if [ "$EXPECT_OPEN" = 1 ]; then
+        if wait_until 15 resumed_is_sos; then pass "SosActivity on top of the launcher"; else fail "SosActivity not shown (resumed: ${RESUMED:-nothing})"; fi
+    else
+        info "Android $SDK without the one-time setup: SosActivity cannot open from the background (resumed: $(resumed_activity))"
+    fi
+    if wait_until 15 eval 'log_from "$m" | grep -qE "OTV_TEST sos=siren (playing|error)"' && log_from "$m" | grep -q "OTV_TEST sos=siren playing"; then
+        pass "siren playing: $(log_from "$m" | grep -oE 'OTV_TEST sos=siren playing.*' | head -n 1)"
+    elif log_from "$m" | grep -q "OTV_TEST sos=siren error"; then
+        # Emulators run with -noaudio; an image without any audio output cannot make an AudioTrack.
+        warn "siren could not play on this emulator image: $(log_from "$m" | grep -oE 'OTV_TEST sos=siren error.*' | head -n 1)"
+    else
+        fail "no 'sos=siren playing' log line within 15 s ($(log_from "$m" | grep -oE 'OTV_TEST sos=.*' | tail -n 3 | tr '\n' ';'))"
+    fi
+    if [ "$(status_field sos)" = active ]; then pass "status.sos = active"; else fail "status.sos = '$(status_field sos)' during the drill"; fi
+    sleep 1
+    screenshot 06-sos-drill
+    if [ "$EXPECT_OPEN" = 1 ]; then
+        S input keyevent 4 >/dev/null
+        sleep 2
+        if resumed_is_sos; then pass "Back does not end the alarm"; else fail "Back left SosActivity (resumed: ${RESUMED:-nothing})"; fi
+        S input keyevent 3 >/dev/null
+        if wait_until 12 resumed_is_sos; then pass "Home: SosActivity is back by itself"; else fail "SosActivity not back after Home (resumed: ${RESUMED:-nothing})"; fi
+    fi
+    sos_post "$DRILL"
+    if wait_until 5 eval 'log_from "$m" | grep -q "OTV_TEST sos=message kind=drill result=DUPLICATE"'; then pass "the same drill again is ignored (DUPLICATE)"; else fail "replayed drill not reported as DUPLICATE"; fi
+    FORGED=$(printf '%s' "$DRILL" | sed -E 's/"by":"CI admin"/"by":"Someone"/; s/"id":"[a-z0-9]{16}"/"id":"forgedforgedforg"/')
+    sos_post "$FORGED"
+    if wait_until 5 eval 'log_from "$m" | grep -q "OTV_TEST sos=ignored reason=signature"'; then pass "a changed (forged) message is ignored"; else fail "forged message not refused"; fi
+    OLD=$(sos_sign sos $(( $(date +%s) * 1000 - 20 * 60 * 1000 )))
+    sos_post "$OLD"
+    if wait_until 5 eval 'log_from "$m" | grep -q "OTV_TEST sos=message kind=sos result=TOO_OLD"'; then pass "a live SOS 20 minutes old is refused (replay)"; else fail "old SOS not refused as TOO_OLD"; fi
+    sleep 1
+    CLEAR=$(sos_sign clear)
+    sos_post "$CLEAR"
+    if [ "$SOS_SCREEN" = CLEAR ]; then pass "signed clear -> green All clear"; else fail "clear: screen '$SOS_SCREEN'"; fi
+    if [ "$(jget "$HTTP_BODY" siren)" = false ] && wait_until 10 eval 'log_from "$m" | grep -q "OTV_TEST sos=siren off"'; then pass "siren stopped by the clear"; else fail "siren not stopped after the clear (siren=$(jget "$HTTP_BODY" siren))"; fi
+    [ "$EXPECT_OPEN" = 1 ] && { sleep 1; screenshot 07-sos-clear; }
+    if [ "$(status_field sos)" = "" ]; then pass "status.sos empty after the clear"; else fail "status.sos = '$(status_field sos)' after the clear"; fi
+    if wait_until 45 eval '! resumed_is_sos'; then pass "All clear screen gone after 30 s (resumed: ${RESUMED:-nothing})"; else fail "SosActivity still on top 45 s after the clear"; fi
+    if [ "$(http GET /api/report)" = 200 ] && grep -q 'SOS drill from CI admin' "$HTTP_BODY" && grep -q 'SOS all clear from CI admin' "$HTTP_BODY"; then
+        pass "Problem report notes the drill and the all clear"
+    else
+        fail "Problem report lacks the SOS notes"
+    fi
+    sos_post "$DRILL"
+    if [ "$SOS_SCREEN" = NONE ]; then pass "the old drill after the clear does nothing"; else fail "old drill after the clear: screen $SOS_SCREEN"; fi
+    info "SOS listener: $(status_field sosTransport)"
+else
+    warn "SOS checks skipped: node could not make a test key ($NODE $SOS_TOOL)"
+fi
+rm -f "$OUT/sos/key.txt"
+# The admin QR link opens the admin set-up (phones; the activity is the same on any device).
+ADMIN_LINK=$("$NODE" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).admin.appLink)' "$HERE/../tests/sos-vectors.json" 2>/dev/null)
+if [ -n "$ADMIN_LINK" ]; then
+    S am start -W -a android.intent.action.VIEW -d "'$ADMIN_LINK'" "$PKG" > "$OUT/admin-start.txt" 2>&1
+    if wait_until 10 eval '[ "$(resumed_activity)" = "$PKG/$PKG.AdminActivity" ]'; then pass "officetv://admin/1 link opens the admin set-up"; else fail "admin link did not open AdminActivity (resumed: $(resumed_activity))"; fi
+    S input keyevent 4 >/dev/null
+    sleep 1
+    S am start -n "$MAIN_ACT" >/dev/null
+    wait_until 10 resumed_is_main || warn "home screen not back after the admin set-up check (resumed: ${RESUMED:-nothing})"
+fi
+crash_scan "earthquake SOS"
+
 # ---------------------------------------------------------------- real relay: encrypted ping + cast via ntfy.sh
 if [ "$RELAY_UP" = 1 ]; then
     relay_step ping
@@ -486,7 +574,7 @@ EXPECT_AUTO=1
 AUTO_WANT=ok
 [ "$EXPECT_AUTO" = 0 ] && AUTO_WANT=blocked-setup
 A11Y_ON=0
-case $FLAVOR:$GRANT in full:a11y | full:both) A11Y_ON=1 ;; esac
+case $GRANT in a11y | both) A11Y_ON=1 ;; esac
 WAKE_AT=0
 
 # expect_front <label> [seconds]: after a wake-up or power-on with another app on top, Office TV's home screen

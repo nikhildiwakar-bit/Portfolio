@@ -360,4 +360,57 @@ final class Prefs {
     static boolean wasInFront(Context c) {
         return p(c).getBoolean("in_front", false);
     }
+
+    // ---------- Office TV 5.0: earthquake SOS ----------
+
+    /** TV: SosPolicy.save() (the running alarm, the newest clear, recent ids), written with commit(). */
+    static String sosState(Context c) {
+        return p(c).getString("sos_state", null);
+    }
+
+    static void saveSosState(Context c, String json) {
+        p(c).edit().putString("sos_state", json).commit();
+    }
+
+    /** TV: "alarm,music" volumes from before the siren raised them (null when nothing is to be put back). */
+    static String sosSavedVolumes(Context c) {
+        return p(c).getString("sos_volumes", null);
+    }
+
+    static void setSosSavedVolumes(Context c, String v) {
+        if (v == null) p(c).edit().remove("sos_volumes").commit();
+        else p(c).edit().putString("sos_volumes", v).commit();
+    }
+
+    /** Phone: this phone's admin key (the admin QR's l=&s=&i=&k=, still encrypted with the admin's PIN), or null. */
+    static com.nikhil.officetv.sos.SosCrypto.AdminBlob admin(Context c) {
+        return com.nikhil.officetv.sos.SosCrypto.AdminBlob.parse(p(c).getString("sos_admin", null));
+    }
+
+    static void setAdmin(Context c, com.nikhil.officetv.sos.SosCrypto.AdminBlob b) {
+        if (b == null) p(c).edit().remove("sos_admin").remove("sos_sent").apply();
+        else p(c).edit().putString("sos_admin", b.query()).apply();
+    }
+
+    /** Phone: what this admin phone last sent, "kind,ts,result" (shown on the admin card), or null. */
+    static String sosSent(Context c) {
+        return p(c).getString("sos_sent", null);
+    }
+
+    static void setSosSent(Context c, String kind, long ts, String result) {
+        p(c).edit().putString("sos_sent", kind + "," + ts + "," + (result == null ? "" : result.replace(',', ';'))).apply();
+    }
+
+    /** Phone: wrong PINs in a row and when the last one was typed (a short wait after 5). */
+    static int pinFailures(Context c) {
+        return p(c).getInt("sos_pin_fail", 0);
+    }
+
+    static long pinFailedAt(Context c) {
+        return p(c).getLong("sos_pin_fail_at", 0);
+    }
+
+    static void setPinFailures(Context c, int n) {
+        p(c).edit().putInt("sos_pin_fail", n).putLong("sos_pin_fail_at", System.currentTimeMillis()).apply();
+    }
 }

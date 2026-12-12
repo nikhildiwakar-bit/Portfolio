@@ -310,25 +310,19 @@ public class MainActivity extends Activity {
         c.setBackground(ui.rounded(UiKit.CARD, UiKit.WARN, 18, 1.5f));
         c.addView(eyebrow("ONE-TIME SETUP"), fill(0, 0, 0, ui.dp(8)));
 
-        boolean lite = "lite".equals(BuildConfig.FLAVOR);
+        // Office TV 5.0: one APK. Accessibility first; where Android blocks it (Play Protect, "Restricted setting" on
+        // Android 13+), "Display over other apps" gives the same background starts (Actions.canOpenFromBackground).
         LinearLayout allow = vbox();
         allow.addView(ui.text("Allow Office TV to open automatically", 18, UiKit.FG, true), fill(0, 0, 0, ui.dp(4)));
-        allowText = ui.text(lite
-                ? "Then your laptop screen appears on the TV by itself, even while another app is open. "
-                        + "Allow “Display over other apps” for Office TV."
-                : "Then your laptop screen appears on the TV by itself, even while another app is open. "
-                        + "Turn on Office TV in Accessibility settings.", 15, UiKit.MUTED, false);
+        allowText = ui.text("Then your laptop screen (and an earthquake SOS) appears on the TV by itself, even while "
+                + "another app is open. Turn on Office TV in Accessibility settings, or allow “Display over other apps”.",
+                15, UiKit.MUTED, false);
         allow.addView(allowText, fill(0, 0, 0, ui.dp(10)));
-        if (lite) {
-            allowPrimary = ui.button("Allow “Display over other apps”", 15, true, v -> openOverlaySettings());
-            allow.addView(allowPrimary, wrapLp());
-        } else {
-            allowPrimary = ui.button("Open Accessibility settings", 15, true,
-                    v -> openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-            allow.addView(allowPrimary, wrapLp());
-            allowSecondary = ui.button("Use “Display over other apps” instead", 15, false, v -> openOverlaySettings());
-            allow.addView(allowSecondary, wrapMargins(0, ui.dp(8), 0, 0));
-        }
+        allowPrimary = ui.button("Open Accessibility settings", 15, true,
+                v -> openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        allow.addView(allowPrimary, wrapLp());
+        allowSecondary = ui.button("Use “Display over other apps” instead", 15, false, v -> openOverlaySettings());
+        allow.addView(allowSecondary, wrapMargins(0, ui.dp(8), 0, 0));
         allowHint = ui.text("", 13, UiKit.MUTED, false);
         allowHint.setVisibility(View.GONE);
         allow.addView(allowHint, fill(0, ui.dp(8), 0, 0));
@@ -501,7 +495,9 @@ public class MainActivity extends Activity {
         qlp.setMargins(0, 0, ui.dp(18), 0);
         row.addView(phoneQr, qlp);
         LinearLayout texts = vbox();
-        texts.addView(ui.text("On a phone: scan with the camera, tap Share, then Start now.",
+        // Office TV 5.0: phone browsers cannot capture the phone screen, so say plainly that the app is needed.
+        texts.addView(ui.text("Android phone: install the Office TV app (the same app as this TV), scan this code with "
+                + "the phone camera, then tap Start now. A phone's web browser cannot share the screen.",
                 15, UiKit.FG, false), fill(0, 0, 0, ui.dp(8)));
         phoneAddr = ui.text("", 13, UiKit.MUTED, false);
         texts.addView(phoneAddr, fill(0, 0, 0, 0));
@@ -728,8 +724,8 @@ public class MainActivity extends Activity {
         StringBuilder d = new StringBuilder();
         String wv = WebViewInfo.version(this);
         d.append("Android ").append(Build.VERSION.RELEASE).append("  ·  ").append(Build.MANUFACTURER).append(' ')
-                .append(Build.MODEL).append("  ·  Office TV ").append(BuildConfig.VERSION_NAME).append(" (")
-                .append(BuildConfig.FLAVOR).append(")  ·  WebView ").append(wv == null ? "unknown" : wv);
+                .append(Build.MODEL).append("  ·  Office TV ").append(BuildConfig.VERSION_NAME)
+                .append("  ·  WebView ").append(wv == null ? "unknown" : wv);
         String lastEnd = Prefs.lastCastEndText(this);
         if (lastEnd != null) d.append("\nLast share ended: ").append(lastEnd);
         String refused = Prefs.castRefusedText(this);

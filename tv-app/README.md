@@ -16,9 +16,10 @@ Laptop, Chromebook or MacBook                     Office TV (Android)
 
 The browser's screen picker and its one click are required by every browser for privacy; nothing can skip it.
 
-**Android phones (3.3+):** the TV's home screen also shows a QR code. On an Android phone on the same Wi-Fi,
-scan it with the camera, install Office TV once (the same `OfficeTV.apk`), open the link with Office TV and tap
-**Start now**. The phone screen appears on the TV with low delay, sent straight over the local network (no
+**Android phones (3.3+):** the TV's home screen also shows a QR code. A phone's web browser cannot share the
+phone's screen, so the phone needs the Office TV app (the same `OfficeTV.apk` as the TV). On an Android phone on the
+same Wi-Fi: install Office TV once, scan the TV's QR code with the camera, open the link with Office TV and tap
+**Start now** (a phone without the app gets a page with the install link). The phone screen appears on the TV with low delay, sent straight over the local network (no
 internet, no browser). On Android 10 and newer the phone's sound plays on the TV too (3.5+): the first time,
 allow Office TV to **record audio** when Android asks. It only takes the sound of apps playing on the phone, never
 the microphone. Some apps block capture (for example apps that forbid recording) and stay silent on the TV. On
@@ -46,19 +47,20 @@ iPhones are not supported.
    this source.
 3. Open **Office TV**. The home screen shows the TV code and the website address.
 
-`OfficeTV-lite.apk` (same release) is the same app without the Accessibility service, for TVs where Play
-Protect or "Restricted setting" blocks it.
+Office TV 5.0 is **one APK** for every TV and phone. The old `OfficeTV-lite.apk` link still works, but it is now the
+same file as `OfficeTV.apk` (TVs that had the lite app update to the one APK; where Play Protect or "Restricted
+setting" blocks the Accessibility service, use "Display over other apps", below).
 
 ## One-time setup (Android 10 and newer)
 
 Android 10+ only lets an app open a full-screen view by itself if you allow it. Until then the home screen
 shows **Allow Office TV to open automatically**:
 
-- **OfficeTV.apk:** press **Open Accessibility settings** → **Office TV** → **On**. The service only lets the
-  app open its screen-sharing view and come back to the front when the TV is switched on (it notices when the
-  TV's own home screen app opens); it reads nothing on the screen and presses nothing.
-  If Android says "Restricted setting" (Android 13+), use **Use "Display over other apps" instead**.
-- **OfficeTV-lite.apk:** press **Allow "Display over other apps"** → allow Office TV.
+- Press **Open Accessibility settings** → **Office TV** → **On**. The service only lets the app open its
+  screen-sharing view (and the earthquake SOS screen) and come back to the front when the TV is switched on (it
+  notices when the TV's own home screen app opens); it reads nothing on the screen and presses nothing.
+- If Android says "Restricted setting" (Android 13+), or Play Protect blocks the service: press **Use "Display over
+  other apps" instead** → allow Office TV. Either one is enough.
 
 The row disappears once it is done. Without it, sharing still works while the Office TV home screen is open.
 
@@ -103,8 +105,7 @@ Google TV sets. Each TV needs a few one-time steps, because every brand adds its
    Accessibility settings** → **Office TV** → **On**.
    - If Android says **"Restricted setting"** (Android 13 and newer): open Settings → Apps → Office TV, press the
      menu (⋮) and choose **Allow restricted settings**, then turn Office TV on in Accessibility again.
-   - If there is no such menu: press **Use "Display over other apps" instead**, or install `OfficeTV-lite.apk`,
-     or use the adb steps below.
+   - If there is no such menu: press **Use "Display over other apps" instead**, or use the adb steps below.
 3. If the card shows **Start Office TV when the TV turns on**: press **Make Office TV the home app** and allow it
    (or, if Android asks for a home app, choose **Office TV** → **Always**). Many Google TV models do not allow
    another home app; that is fine, Office TV still comes to the front by itself.
@@ -162,6 +163,69 @@ and brings Office TV back (at most 3 times). It never switches a TV on, never op
 mirroring, and stays away after **Other TV apps** until the TV is switched off and on again. The home screen's
 bottom line and the status (`autoOpen`, `homeApp`) show the last result. **Home** during a screen share leaves
 the share (it ends at once or within 30 seconds); Office TV never does that by itself.
+
+## Earthquake SOS (Office TV 5.0)
+
+A school admin can make **every Office TV in the school** show a flashing red **EARTHQUAKE – SOS** screen with a loud
+siren, from their Android phone, in a few seconds. Only admins can start it and only admins can stop it ("All
+clear"); the TV remote cannot silence it.
+
+**What the TVs do.** The screen wakes up (also from standby) and shows, over everything (also over a laptop share or
+a phone mirror): "EARTHQUAKE – SOS", "Leave the building calmly. Follow your teacher.", "भूकंप! शांति से
+बाहर निकलें।", who sent it and when. The siren is generated by the app, uses the TV's alarm sound channel, and raises
+the TV's alarm and media volume to the maximum (put back afterwards). Back, OK, Home and the volume keys do not end
+it; if something covers it, it comes back within 3 seconds. After 60 minutes the siren stops by itself (fail-safe)
+but the red screen stays until an admin sends **All clear** (at most 12 hours). **All clear** shows a green "All
+clear" for 30 seconds, then the TV is back to normal. A **Practice drill** looks the same, titled "DRILL – practice",
+with the siren for 60 seconds only; it ends with **All clear** (or by itself after 60 minutes). A TV that is switched
+on during an emergency still gets the alarm (the message servers keep the latest one); if the SOS is over an hour old
+by then, it shows "SOS was raised at HH:MM" without the siren.
+
+**Setting up the admins (once, by IT or the lead):**
+
+1. On a computer with Node.js: `node tv-app/tools/sos-keys.mjs generate`. Put the PUBLIC line into
+   `app/src/main/java/com/nikhil/officetv/sos/SosKeys.java` (`PUBLIC_KEY`, and set `PLACEHOLDER = false`), build and
+   install that APK on every TV. Keep the PRIVATE line **offline** (a password manager or a USB stick in the office
+   safe). Never put it in the repository, an e-mail or a chat. Until this is done the app has a placeholder key:
+   admin phones say "no school SOS key yet" and nothing reaches the TVs.
+2. For the first admin: save the PRIVATE line in a file and run
+   `node tv-app/tools/sos-keys.mjs admin-qr --label "Principal" --pin 482913 --private key.txt`. Show the printed
+   link as a QR code (any offline QR generator), or on the screen. Delete the file afterwards.
+3. On the admin's Android phone: install Office TV (`OfficeTV.apk`), scan the admin QR code with the camera, open it
+   with Office TV, type the PIN. The phone now shows "Admin: Principal" and the SOS buttons.
+4. More admins (20–25): an admin phone does it, no computer needed: **Create admin QR** → that admin's PIN → the new
+   admin's name or role and a new 6-digit PIN (twice) → a QR code on the screen. The new admin scans it with their
+   phone's camera and types that PIN (tell it to them in person).
+
+The admin QR code holds the school's key, encrypted with that admin's PIN. Treat it like a key to the fire alarm: do
+not photograph, print or send it. To remove an admin, use **Remove admin from this phone** on their phone. If a phone
+or a QR code with its PIN is lost, make a new key (step 1, a new APK for all TVs) and new admin QR codes.
+
+**Sending (admin phone, Office TV app):** the phone screen shows a red card **EARTHQUAKE SOS**:
+
+- **SEND EARTHQUAKE SOS**: type your PIN, then press and hold the red button for 2 seconds.
+- **ALL CLEAR**: type your PIN, confirm. Stops the siren and the red screens on every TV.
+- **Practice drill**: type your PIN, confirm. Afterwards send **ALL CLEAR**.
+- **Create admin QR**: see above.
+
+The same card is on the screen after scanning a TV's QR code. The phone says how many message servers accepted the
+message ("3 of 3 message servers accepted it, and ntfy.sh"). Phones that are not admins see only a hint "set up as
+admin: scan the admin QR code".
+
+**Limits (please tell the staff):**
+
+- It is a **manual alert, not an earthquake detector**. Someone must press the button.
+- The admin phone and the TVs need **internet**, and at least one of the public MQTT message servers (broker.emqx.io,
+  broker.hivemq.com, mqtt.eclipseprojects.io) must be reachable from the school network. If none is, the TVs fall
+  back to ntfy.sh after a minute (it limits how many TVs one school IP may connect).
+- A TV that is **switched off at the wall** (or whose standby cuts the network) cannot alarm. A TV in normal standby
+  with Office TV running is woken up.
+- TVs where Android blocks opening screens from the background (Android 10+ without the one-time setup above) play
+  the siren but may not show the red screen: do the one-time setup on every TV.
+- Some TVs ignore the app's volume (fixed volume, an external sound bar, a hardware mute): the alarm can only be as
+  loud as the TV allows.
+- The message servers are public: nobody without an admin QR code and its PIN can raise or stop the alarm (every
+  message is signed), but anyone could stop them from carrying it. Keep a second way (the school bell).
 
 ## Problem report (Office TV 4.9)
 
@@ -300,6 +364,16 @@ line mode still works with its TV code: the first laptop presents, others are to
 wait until the TV is free, then share again." The updated website joins the line first and falls back to the old way
 on TVs with Office TV 4.8 or older. Details: PROTOCOL.md section 11.
 
+## Office TV 5.0 changes
+
+- **Earthquake SOS** to every TV from an admin's phone (section above, PROTOCOL.md section 12). Status field `sos`
+  (`"active"` or `""`) and the `sos` feature (additive).
+- **One APK.** The `lite` flavor is gone; the same APK uses "Display over other apps" where the Accessibility service is
+  blocked. The release still has `OfficeTV-lite.apk`, a copy of `OfficeTV.apk`, for old links.
+- Phones: the TV's QR card says plainly that the phone needs the Office TV app (a phone's browser cannot share the
+  screen); on Android 13+ the phone also asks for notifications (with the sound permission, once), so "mirroring
+  stopped" notifications show.
+
 ## Office TV 4.9 changes (a live meeting is never replaced; one code per TV)
 
 Two meetings at once in two rooms of a school: room B's laptop appeared on room A's TV. Two causes are fixed in the
@@ -421,19 +495,23 @@ meeting replaced. Update every TV.
 
 ## For developers
 
-- `app/`: the Android app (Java, minSdk 21, targetSdk 33, one library: ZXing core for the QR code; flavors
-  `full` and `lite`). The same APK is the TV receiver and the phone sender (`Device.isPhone`). Phone mirroring:
+- `app/`: the Android app (Java, minSdk 21, targetSdk 33, one library: ZXing core for the QR code; one APK since
+  5.0). The same APK is the TV receiver and the phone sender (`Device.isPhone`). Phone mirroring:
   `mirror/MirrorProtocol` (pure Java), `PhoneServer`, `PhoneMirrorActivity`, `PhoneAudioPlayer` (TV),
   `PhoneSendActivity`, `PhoneSendService`, `PhoneAudioCapture` (phone), `Qr` (QR code and LAN address).
   `MainActivity` (home screen), `CastActivity` (WebRTC receiver in a WebView), `Commands` (`ping`, `cast`),
   `RelayManager` + `relay/` (pure-Java ntfy client and crypto), `ControlService` (foreground service, Wi-Fi
   lock, keep-awake), `BootReceiver` + `ServiceJob` (start at boot / watchdog), `HomeScreen` + `AutoOpen` +
   `AutoOpenPolicy` (Office TV in front at every power-on; the rules are pure Java), `CrashLog`, `Tls`.
+  Earthquake SOS (5.0): `sos/SosKeys` (the school's public key), `sos/SosCrypto`, `sos/SosMessage`, `sos/SosPolicy`
+  (the rules, pure Java), `relay/SosListener` (TV subscription), `relay/SosPublisher` (admin phone), `SosManager`,
+  `SosActivity`, `SirenPlayer` (TV), `AdminActivity` (phone); `tools/sos-keys.mjs` (keys, admin QR codes, test
+  messages) and `../tv/admin.html` (hands the admin QR code to the app).
   `src/debug/DebugHooks` adds test log lines and a loopback-only test API (status, commands, a test tone);
   `src/release` has no-op stubs.
 - Protocol: [`PROTOCOL.md`](PROTOCOL.md). The website (`../tv/`) implements the other side.
-- Build: Android SDK + JDK 17, `gradle assembleFullRelease assembleLiteRelease` (CI: `.github/workflows/tv-app.yml`
-  publishes the `tv-app-latest` release).
+- Build: Android SDK + JDK 17, `gradle assembleRelease` (CI: `.github/workflows/tv-app.yml` publishes the
+  `tv-app-latest` release: `OfficeTV.apk`, and the same file as `OfficeTV-lite.apk` for old links).
 - Tests without an Android SDK:
   - `sh tests/compile-check.sh` compiles all app sources (debug and release) against the Android 13 jar and
     rejects APIs missing on Android 5 → `COMPILE OK`.
@@ -444,21 +522,28 @@ meeting replaced. Update every TV.
     (`tests/jvm/mirror/MirrorProtocolTest.java`), two TVs on one code (`tests/jvm/ProbeTest.java`: the code check
     and passive detection), the busy decision (`CommandsTest`), when the code is renewed
     (`tests/jvm/app/CodeLifetimeTest.java`) and the 4.9 diagnostics (`tests/jvm/app/CrashLogTest.java`:
-    meeting breadcrumb, unclean end, the report without secrets, the QR copy). Needs the org.json,
+    meeting breadcrumb, unclean end, the report without secrets, the QR copy), and the 5.0 SOS
+    (`tests/jvm/sos/SosCryptoTest.java` with `tests/sos-vectors.json` from `tools/sos-keys.mjs vectors`,
+    `SosPolicyTest.java` with a fake clock, `tests/jvm/SosPubSubTest.java`: retained publish, the TV subscription and
+    the ntfy fallback). Needs the org.json,
     android-all and ZXing core jars (see the script header).
   - Line mode (4.9): `line/LineModel` (pure Java, `tests/jvm/line/LineModelTest.java` with a fake clock), `QueueManager`,
     `LineDashboard`, `LinePanel`; `tests/node/queue.test.mjs` (the website's `tv/line.js` against a fake TV with a
     line), `personal-codes.test.mjs` (v3 codes, the 6-digit receiver, envelope sizes) and `syntax-guard.test.mjs`
     (every bundled `tv/*.js` must run on WebView 72: no `?.`, `??`, `||=`, `replaceAll`...).
-  - `node --test tests/node/` and `node --test tests/web/` test the website.
-- Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, both flavors):
+  - `node --test tests/node/` and `node --test tests/web/` test the website (`tests/node/sos-keys.test.mjs`: the
+    SOS tool and its vectors).
+- Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, the one APK with
+  Accessibility or with only "Display over other apps"):
   `ci/smoke.sh` installs the debug APK, checks the home screen (code, link, no overlapping text), crashes and
   ANRs, the removed commands, screen sharing from the background (one screen per session, Back, stop), that the
   relay reaches CONNECTED, a real encrypted `ping` + `cast start/stop` through ntfy.sh with
   `ci/relay-cast.mjs` (network problems and HTTP 429 are warnings), and power (4.9): standby and wake-up
   (`KEYCODE_SLEEP`/`KEYCODE_WAKEUP`) with the launcher or Office TV on top (same TV code), wake-up followed by Home,
   a `QUICKBOOT_POWERON` broadcast, a TV in standby is never switched on (also when the app restarts in standby),
-  Back stays on the home screen, and no bounce-back after **Other TV apps**. Screenshots are published as the
+  Back stays on the home screen, no bounce-back after **Other TV apps**, and the earthquake SOS (5.0: a drill signed
+  with a throwaway key through the debug API opens `SosActivity` with the siren, Back/Home cannot end it, replays,
+  forged and old messages are ignored, All clear ends it; the admin QR link opens `AdminActivity`). Screenshots are published as the
   `ci-screens` pre-release. On API 29, 30, 33 and 34 `ci/phone-smoke.sh` then mirrors the emulator to itself
   over 127.0.0.1 (PROJECT_MEDIA granted with appops, RECORD_AUDIO with `pm grant`) and checks the handshake,
   that `PhoneMirrorActivity` resumes and decodes frames, that the phone sends its sound and the TV plays it (a
