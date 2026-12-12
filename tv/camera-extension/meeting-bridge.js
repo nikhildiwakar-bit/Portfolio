@@ -1,4 +1,4 @@
-// Office TV Camera: carries the meeting page's messages (meeting-page.js) to the extension and back.
+// Office TV Helper (camera part): carries the meeting page's messages (meeting-page.js) to the extension and back.
 (() => {
     'use strict';
     const ORIGIN = location.origin;

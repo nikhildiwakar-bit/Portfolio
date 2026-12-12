@@ -40,6 +40,9 @@ final class PhoneServer {
     /** The mirror screen must open within this time, or the phone is told why it cannot be shown. */
     private static final long OPEN_TIMEOUT_MS = 10000;
     private static final int MAX_HANDSHAKES = 4;
+    /** What a phone shows when a laptop meeting is live on this TV (Office TV 4.9+: it is never replaced). */
+    static final String BUSY_LAPTOP = "This TV is showing a laptop right now. Ask that person to stop sharing (or press "
+            + "Back on the TV remote), then try again.";
 
     private static final Object LOCK = new Object();
     private static ServerSocket server;
@@ -170,21 +173,41 @@ final class PhoneServer {
                 closeQuietly(c);
                 return;
             }
+            // A laptop meeting that is live is never replaced by a phone (Office TV 4.9+).
+            boolean laptop = CastActivity.liveBlocking();
+            // Line mode (4.9+): laptops waiting in the line are not jumped by a phone either.
+            boolean line = !laptop && QueueManager.phoneBlocked();
+            laptop |= line;
+            boolean phoneBusy;
             synchronized (LOCK) {
-                if (active != null && !active.ended) {
+                phoneBusy = active != null && !active.ended;
+                if (phoneBusy || laptop) {
                     session = null;
                 } else {
                     session = new Session(c);
                     active = session;
                 }
             }
-            if (session == null) {
+            if (session == null && phoneBusy) {
                 DebugHooks.event("phone=rejected reason=busy");
                 out.write(MirrorProtocol.rejectReply(MirrorProtocol.REJECT_BUSY));
                 out.flush();
                 closeQuietly(c);
                 return;
             }
+            if (session == null) {
+                // Every phone version shows REJECT_BUSY as "another phone", so: the TV proves itself, then says why in
+                // a BYE (phones show its text) and closes. Nothing of the phone is shown.
+                DebugHooks.event("phone=rejected reason=laptop");
+                CrashLog.note(app, "Phone refused: a laptop meeting is live on this TV.");
+                out.write(MirrorProtocol.okReply(secret, MirrorProtocol.nonceOf(hello)));
+                MirrorProtocol.writeMessage(out, MirrorProtocol.T_BYE,
+                        MirrorProtocol.byePayload(true, line ? QueueManager.BUSY_PHONE_LINE : BUSY_LAPTOP));
+                out.flush();
+                closeQuietly(c);
+                return;
+            }
+            RelayManager.meetingStarted(app);
             out.write(MirrorProtocol.okReply(secret, MirrorProtocol.nonceOf(hello)));
             out.flush();
             c.setSoTimeout(READ_TIMEOUT_MS);
@@ -233,6 +256,9 @@ final class PhoneServer {
         volatile boolean attached;
         private volatile Runnable onEnd;
         private volatile Runnable onConfig;
+        /** 5.1+ phones: the phone's name (DEVICE), "" until it came (older phones never send it). */
+        private volatile String deviceName = "";
+        private volatile Runnable onDevice;
         final long startedMs = SystemClock.elapsedRealtime();
         final String peer;
         volatile int received, dropped;
@@ -268,6 +294,9 @@ final class PhoneServer {
                         case MirrorProtocol.T_AUDIO:
                             onAudio(m.payload);
                             break;
+                        case MirrorProtocol.T_DEVICE:
+                            onDeviceMessage(MirrorProtocol.deviceName(m.payload));
+                            break;
                         case MirrorProtocol.T_BYE:
                             reason = "bye";
                             ended = true;
@@ -302,6 +331,26 @@ final class PhoneServer {
             }
             DebugHooks.event("phone=config " + c.width + "x" + c.height + " rotation=" + c.rotation);
             if (cb != null) cb.run();
+        }
+
+        /** The phone said its name (5.1+): the mirror screen shows "<name> is sharing". */
+        private void onDeviceMessage(String name) {
+            if (name.isEmpty() || name.equals(deviceName)) return;
+            deviceName = name;
+            DebugHooks.event("phone=device name=" + name);
+            Runnable cb = onDevice;
+            if (cb != null) cb.run();
+        }
+
+        /** The phone's name ("" if it sent none). */
+        String deviceName() {
+            return deviceName;
+        }
+
+        /** Runs cb (on the socket thread) when the phone's name arrives, and at once if it is already known. */
+        void setDeviceListener(Runnable cb) {
+            onDevice = cb;
+            if (cb != null && !deviceName.isEmpty()) cb.run();
         }
 
         /** New sound format: a new player replaces the old one. A bad AUDIO_CONFIG only turns the sound off. */
@@ -365,6 +414,18 @@ final class PhoneServer {
 
         synchronized MirrorProtocol.Config config() {
             return config;
+        }
+
+        /**
+         * The phone's CONFIG, waiting at most ms for it (null if none came). Unlike poll(), it takes no frame: before
+         * 5.1.1 the decoder waited with poll(), which could take (and lose) the first key frame when it arrived together
+         * with the CONFIG.
+         */
+        MirrorProtocol.Config awaitConfig(long ms) throws InterruptedException {
+            synchronized (this) {
+                if (config == null && !ended && ms > 0) wait(ms);
+                return config;
+            }
         }
 
         synchronized int configSeq() {
@@ -458,9 +519,13 @@ final class PhoneServer {
             } else {
                 close.run();
             }
+            boolean was;
             synchronized (LOCK) {
-                if (active == this) active = null;
+                was = active == this;
+                if (was) active = null;
             }
+            if (was) RelayManager.meetingEnded(app);
+            if (was) QueueManager.tvFreed(); // line mode: the next laptop may be called
             if (cb != null) {
                 onEnd = null;
                 cb.run();

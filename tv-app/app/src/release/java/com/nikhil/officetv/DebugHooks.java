@@ -16,4 +16,9 @@ final class DebugHooks {
     static void event(String what) {}
 
     static void codeChanged(String code, String why) {}
+
+    /** Release builds trust only the school's SOS key (SosKeys). */
+    static java.security.PublicKey sosTestKey() {
+        return null;
+    }
 }

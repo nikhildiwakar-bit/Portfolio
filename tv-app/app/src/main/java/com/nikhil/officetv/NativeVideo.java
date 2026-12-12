@@ -29,6 +29,9 @@ import java.util.ArrayDeque;
  * video path, whose decoder runs without low-latency mode and draws every frame through the page at 4K.
  * The SurfaceView has the video's own size (setFixedSize), so the display hardware scales it to the panel.
  * Frames are queued by the page's bridge thread and decoded on one worker thread; nothing blocks the UI.
+ * Office TV 4.9: stop() never waits (the worker releases its own codec; a new worker first waits for the old one, so
+ * two never hold a decoder at once), and a decoder that takes frames but shows nothing for 3 s, or that cannot
+ * take a frame 3 times, sends the page back to the WebRTC picture ("error").
  */
 final class NativeVideo implements SurfaceHolder.Callback {
     /** Things the page must know: "keyframe" (send a key frame), "error" (go back to the WebRTC picture). */
@@ -41,6 +44,22 @@ final class NativeVideo implements SurfaceHolder.Callback {
     private static final int MAX_FAILURES = 3;
     /** While waiting for a key frame, ask the laptop again this often (a request can be lost or skipped). */
     private static final long ASK_KEY_MS = 500;
+    /** Frames keep arriving but no picture comes out for this long: the decoder is stuck ("error"). */
+    private static final long STALL_MS = 3000;
+    /** No frame for this long is a pause in sending (a still screen, the network), not the decoder's fault. */
+    private static final long FRAME_GAP_MS = 1000;
+    /** surfaceDestroyed (UI thread) waits this long at most for the worker to let go of the surface. */
+    private static final long SURFACE_JOIN_MS = 100;
+    /** A new worker waits this long at most for the previous one to release its decoder. */
+    private static final long HANDOVER_MS = 3000;
+
+    /** One decoder thread. It releases its own codec when it ends. */
+    private static final class Worker {
+        Thread thread;
+        /** Stopped workers this one waits for before it creates a codec (cleared once they are gone). */
+        Worker prev;
+        volatile boolean cancelled;
+    }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Context app;
@@ -54,7 +73,10 @@ final class NativeVideo implements SurfaceHolder.Callback {
     private int width, height, generation;
     private boolean waitKey = true, running;
     private Surface surface;
-    private Thread thread;
+    /** The decoder thread, and the last stopped one (it may still be releasing its codec). */
+    private Worker worker, retiring;
+    /** When frames started waiting for a picture (elapsedRealtime, 0: none), and when the last frame came. */
+    private long pendingSince, lastFrameAt;
     // Statistics (guarded by this).
     private int decoded, dropped, failures;
     private int statFrames;
@@ -123,6 +145,7 @@ final class NativeVideo implements SurfaceHolder.Callback {
             generation++;
             waitKey = true;
             failures = 0;
+            pendingSince = 0;
             queue.clear();
             queuedAt.clear();
             running = true;
@@ -143,7 +166,19 @@ final class NativeVideo implements SurfaceHolder.Callback {
     /** One encoded frame (key frames carry their parameter sets). Never blocks. */
     void frame(byte[] data, boolean key) {
         if (data == null || data.length == 0) return;
-        boolean ask = false;
+        boolean ask = false, stalled;
+        long now = SystemClock.elapsedRealtime();
+        synchronized (this) {
+            if (!running) return;
+            if (pendingSince != 0 && now - lastFrameAt > FRAME_GAP_MS) pendingSince = now;
+            lastFrameAt = now;
+            stalled = stalled(now);
+        }
+        // Checked here too: a worker stuck inside the decoder never gets to its own check.
+        if (stalled) {
+            giveUp("no picture from the decoder for " + STALL_MS / 1000 + " s");
+            return;
+        }
         synchronized (this) {
             if (!running) return;
             if (waitKey && !key) {
@@ -171,7 +206,8 @@ final class NativeVideo implements SurfaceHolder.Callback {
             }
             if (!waitKey) {
                 queue.add(data);
-                queuedAt.add(SystemClock.elapsedRealtime());
+                queuedAt.add(now);
+                if (pendingSince == 0) pendingSince = now;
             }
             notifyAll();
         }
@@ -194,17 +230,48 @@ final class NativeVideo implements SurfaceHolder.Callback {
         if (ask) events.onEvent("keyframe");
     }
 
-    /** Back to the page's own picture: hides the surface and frees the decoder. */
+    /** Back to the page's own picture: hides the surface and frees the decoder. Never waits (UI thread). */
     void stop() {
+        boolean was;
         synchronized (this) {
+            was = running;
             running = false;
             generation++;
+            pendingSince = 0;
             queue.clear();
             queuedAt.clear();
             notifyAll();
         }
         ui.post(() -> view.setVisibility(View.GONE));
-        stopThread();
+        // Signal and interrupt only: the worker releases its own codec, and a new one waits for that (handover).
+        stopThread(0);
+        if (was) CrashLog.meetingPath("laptop", "webrtc", "");
+    }
+
+    /** True when frames keep coming but no picture has come out for STALL_MS. Caller holds the lock. */
+    private boolean stalled(long now) {
+        return running && pendingSince != 0 && now - pendingSince >= STALL_MS && now - lastFrameAt < FRAME_GAP_MS;
+    }
+
+    /** This stream goes back to the WebRTC picture: the page hears "error" (and then calls stop()). */
+    private void giveUp(String why) {
+        synchronized (this) {
+            if (!running) return;
+            running = false;
+            generation++;
+            pendingSince = 0;
+            queue.clear();
+            queuedAt.clear();
+            notifyAll();
+        }
+        stopThread(0);
+        String name;
+        synchronized (this) {
+            name = decoderName;
+        }
+        CrashLog.note(app, "Native video: " + why + (name.isEmpty() ? "" : " (" + name + ")") + "; back to the WebRTC picture.");
+        CrashLog.meetingPath("laptop", "webrtc", "");
+        events.onEvent("error");
     }
 
     /** {"fps","decodeMs","decoded","dropped","decoder","lowLatency","width","height"} for the laptop's info panel. */
@@ -233,6 +300,7 @@ final class NativeVideo implements SurfaceHolder.Callback {
             surface = holder.getSurface();
             // A new surface (the cast screen came back): a new decoder, which must start at a key frame.
             waitKey = true;
+            pendingSince = 0;
             queue.clear();
             queuedAt.clear();
             notifyAll();
@@ -251,7 +319,8 @@ final class NativeVideo implements SurfaceHolder.Callback {
             generation++;
             notifyAll();
         }
-        stopThread();
+        // Briefly: the decoder should let go of the surface before it is gone, but the UI thread must not hang.
+        stopThread(SURFACE_JOIN_MS);
     }
 
     /** The largest centred rectangle with the video's aspect ratio. */
@@ -284,35 +353,67 @@ final class NativeVideo implements SurfaceHolder.Callback {
 
     private void startThread() {
         synchronized (this) {
-            if (thread != null || !running || surface == null) return;
+            if (worker != null || !running || surface == null) return;
             final Surface out = surface;
             final int gen = generation;
-            Thread t = new Thread(() -> loop(out, gen), "otv-native-video");
+            final Worker w = new Worker();
+            w.prev = retiring;
+            Thread t = new Thread(() -> {
+                handover(w);
+                loop(w, out, gen);
+            }, "otv-native-video");
             t.setPriority(Thread.MAX_PRIORITY);
-            thread = t;
+            w.thread = t;
+            worker = w;
             t.start();
         }
     }
 
-    private void stopThread() {
-        Thread t;
+    /**
+     * Ends the worker: it is told (cancelled + interrupt) and releases its own codec. joinMs > 0 waits that long at
+     * most; 0 never waits. A worker started later waits for this one first (handover), so there is never a second
+     * decoder while this one still holds its codec.
+     */
+    private void stopThread(long joinMs) {
+        Worker w;
         synchronized (this) {
-            t = thread;
-            thread = null;
+            w = worker;
+            worker = null;
+            if (w != null) {
+                w.cancelled = true;
+                retiring = w;
+            }
             notifyAll();
         }
-        if (t != null && t != Thread.currentThread()) {
-            t.interrupt();
-            // Not on the UI thread for long: the loop checks the generation every 10 ms.
-            try {
-                t.join(500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+        if (w == null || w.thread == null || w.thread == Thread.currentThread()) return;
+        w.thread.interrupt();
+        if (joinMs <= 0) return;
+        try {
+            w.thread.join(joinMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
-    private void loop(Surface out, int gen) {
+    /** Worker thread: waits (at most HANDOVER_MS) until the stopped workers before it have released their codecs. */
+    private void handover(Worker me) {
+        long end = SystemClock.elapsedRealtime() + HANDOVER_MS;
+        for (Worker p = me.prev; p != null && !me.cancelled; p = p.prev) {
+            long left = end - SystemClock.elapsedRealtime();
+            if (p.thread == null || left <= 0) break;
+            try {
+                p.thread.join(left);
+            } catch (InterruptedException e) {
+                return; // stopped while waiting: loop() ends at once
+            }
+        }
+        boolean busy = false;
+        for (Worker p = me.prev; p != null; p = p.prev) if (p.thread != null && p.thread.isAlive()) busy = true;
+        if (busy && !me.cancelled) CrashLog.note(app, "Native video: the previous decoder did not stop in time.");
+        me.prev = null;
+    }
+
+    private void loop(Worker me, Surface out, int gen) {
         MediaCodec codec = null;
         String codecMime = null;
         int codecW = 0, codecH = 0;
@@ -325,7 +426,9 @@ final class NativeVideo implements SurfaceHolder.Callback {
                 long at;
                 String m;
                 int w, h;
+                boolean stalled;
                 synchronized (this) {
+                    if (me.cancelled) break;
                     if (generation != gen && (!running || surface != out)) break;
                     if (generation != gen) {
                         gen = generation; // a new stream on the same surface: start the decoder again
@@ -340,10 +443,15 @@ final class NativeVideo implements SurfaceHolder.Callback {
                     m = mime;
                     w = width;
                     h = height;
-                    if (data == null && codec == null) {
+                    stalled = stalled(SystemClock.elapsedRealtime());
+                    if (data == null && codec == null && !stalled) {
                         wait(20);
                         continue;
                     }
+                }
+                if (stalled) {
+                    giveUp("no picture from the decoder for " + STALL_MS / 1000 + " s");
+                    return;
                 }
                 if (data != null && (codec == null || !m.equals(codecMime) || w != codecW || h != codecH)) {
                     release(codec);
@@ -353,6 +461,11 @@ final class NativeVideo implements SurfaceHolder.Callback {
                         codecMime = m;
                         codecW = w;
                         codecH = h;
+                        String name;
+                        synchronized (this) {
+                            name = decoderName;
+                        }
+                        CrashLog.meetingPath("laptop", "native", codecW + "x" + codecH + " " + name);
                     } catch (Exception e) {
                         CrashLog.note(app, "Native video decoder: " + e);
                         if (failed()) return;
@@ -372,7 +485,12 @@ final class NativeVideo implements SurfaceHolder.Callback {
                                 codec.queueInputBuffer(idx, 0, data.length, pts, 0);
                                 inFlight.add(at);
                             } else {
+                                // Too big for the decoder's input buffer: asking for key frames forever would freeze
+                                // the picture, so it counts as a failure (3: back to the WebRTC picture).
                                 codec.queueInputBuffer(idx, 0, 0, pts, 0);
+                                CrashLog.note(app, "Native video: a " + data.length + "-byte frame does not fit the decoder's "
+                                        + (b == null ? 0 : b.capacity()) + "-byte input buffer.");
+                                if (failed()) return;
                                 askKey();
                             }
                         } else {
@@ -387,6 +505,7 @@ final class NativeVideo implements SurfaceHolder.Callback {
                             Long q = inFlight.poll();
                             synchronized (this) {
                                 decoded++;
+                                pendingSince = 0;
                                 if (decoded % 300 == 0) failures = 0; // a rate, not a lifetime budget
                                 statFrames++;
                                 if (q != null) statDecodeMs += SystemClock.elapsedRealtime() - q;
@@ -409,10 +528,13 @@ final class NativeVideo implements SurfaceHolder.Callback {
         } catch (InterruptedException ignored) {
             // stop()
         } catch (Throwable t) {
-            CrashLog.note(app, "Native video: " + t);
-            events.onEvent("error");
+            giveUp("error " + t);
         } finally {
             release(codec);
+            synchronized (this) {
+                if (worker == me) worker = null;
+                if (retiring == me) retiring = null;
+            }
         }
     }
 
@@ -432,7 +554,7 @@ final class NativeVideo implements SurfaceHolder.Callback {
             f = ++failures;
         }
         if (f < MAX_FAILURES) return false;
-        events.onEvent("error");
+        giveUp("the decoder failed " + f + " times");
         return true;
     }
 
@@ -463,7 +585,9 @@ final class NativeVideo implements SurfaceHolder.Callback {
             if (sp[0].length > 0) f.setByteBuffer("csd-0", ByteBuffer.wrap(sp[0]));
             if (sp[1].length > 0) f.setByteBuffer("csd-1", ByteBuffer.wrap(sp[1]));
         }
-        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(1 << 20, w * h));
+        // Room for the biggest frame the laptop sends (a sharp page change at 1920 x 1080 can pass 1 MB); a frame
+        // bigger than the input buffer is lost and asks for a key frame, which would be just as big again.
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(2 << 20, w * h * 3 / 2));
         boolean ll = false;
         if (hints) {
             if (Build.VERSION.SDK_INT >= 30) {

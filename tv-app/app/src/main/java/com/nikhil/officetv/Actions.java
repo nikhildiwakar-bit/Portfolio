@@ -23,7 +23,7 @@ final class Actions {
         return o;
     }
 
-    /** True if the Accessibility service of the full flavor is bound (it is absent in lite). */
+    /** True if the Accessibility service is bound (enabled in the TV's Accessibility settings). */
     static boolean accessibilityOn() {
         return RemoteA11yService.instance != null;
     }
@@ -40,7 +40,9 @@ final class Actions {
 
     /**
      * Android 10+ lets a background app open a screen only with a bound Accessibility service or
-     * "Display over other apps". Without either, the cast screen can open only while Office TV is visible.
+     * "Display over other apps" (either is enough: Office TV 5.0 has one APK, and TVs where Play Protect or
+     * "Restricted setting" blocks the service use the overlay permission). Without either, the cast and SOS screens
+     * can open only while Office TV is visible.
      */
     static boolean canOpenFromBackground(Context c) {
         if (Build.VERSION.SDK_INT < 29) return true;

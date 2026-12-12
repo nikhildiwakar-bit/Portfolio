@@ -1,9 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Office TV Camera",
-  "version": "1.0",
-  "description": "Use the office TV's camera in Google Meet, Zoom and Microsoft Teams while Office TV shares your screen to that TV.",
+  "name": "Office TV Helper",
+  "version": "1.1",
+  "description": "Office TV: shows your name on the TV when you share your screen, and lets Google Meet, Zoom and Teams use the TV's camera.",
   "minimum_chrome_version": "111",
+  "permissions": [
+    "identity",
+    "identity.email"
+  ],
   "background": {
     "service_worker": "background.js"
   },

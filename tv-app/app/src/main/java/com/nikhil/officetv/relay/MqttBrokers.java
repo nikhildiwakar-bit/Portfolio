@@ -40,6 +40,12 @@ final class MqttBrokers {
         void onChange(int connected, int total);
     }
 
+    /** A listener that also wants to know which messages are a broker's retained copy (Office TV 5.0 SOS). */
+    interface RetainAware extends Listener {
+        /** A retained message, sent by the broker because we (re)subscribed. */
+        void onRetained(String text, String brokerUrl);
+    }
+
     // Timings; package-private so JVM tests can shorten them (set before start()).
     volatile long backoffUnitMs = 1000;
     volatile long pingMs = 25000;
@@ -196,10 +202,11 @@ final class MqttBrokers {
                     }
 
                     @Override
-                    public void onMessage(String text) {
+                    public void onMessage(String text, boolean retained) {
                         if (!running) return;
                         try {
-                            listener.onMessage(text, s.url);
+                            if (retained && listener instanceof RetainAware) ((RetainAware) listener).onRetained(text, s.url);
+                            else listener.onMessage(text, s.url);
                         } catch (Throwable ignored) {
                             // A listener bug must not break the connection.
                         }

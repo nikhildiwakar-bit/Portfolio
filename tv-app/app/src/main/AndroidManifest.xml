@@ -23,6 +23,20 @@
     <!-- Office TV 4.4: the TV's camera, sent only to the laptop that shares to this TV, only while it asks
          (its video meeting uses it). Android asks the person at the TV the first time. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Office TV 5.0, TV: the earthquake SOS screen may also open as a full-screen alarm notification (best effort,
+         for Android 10+ TVs without the one-time setup). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- Android 11+ package visibility: the TV's home screen apps (launchers), for "Other TV apps" and for noticing a
+         launcher that takes the screen right after power-on (RemoteA11yService). Nothing else is listed. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- Office TV 5.2: the TV's built-in Google Cast receiver (phones share without an app). -->
+        <package android:name="com.google.android.apps.mediashell" />
+    </queries>
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -55,9 +69,9 @@
             </intent-filter>
         </activity>
 
-        <!-- Office TV as the TV's home screen: opens whenever the TV starts or Home is pressed; Back and
-             "Other TV apps" open the TV's own launcher. Off until the app sees it runs on a TV (HomeScreen),
-             so a phone with the same APK never offers it as its home app. -->
+        <!-- Office TV as the TV's home screen: opens whenever the TV starts or Home is pressed; Back stays on it
+             and "Other TV apps" opens the TV's own launcher. Off until the app sees it runs on a TV (HomeScreen,
+             release builds), so a phone with the same APK never offers it as its home app. -->
         <activity-alias
             android:name=".HomeScreen"
             android:enabled="false"
@@ -90,6 +104,12 @@
             android:launchMode="singleTask"
             android:theme="@style/OfficeTv.Cast" />
 
+        <!-- TV, Office TV 4.9: the Problem report (home screen), with a QR code of a compact copy. -->
+        <activity
+            android:name=".ProblemReportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
         <!-- Phone: opened by scanning the TV's QR code (or from the launcher on a phone). -->
         <activity
             android:name=".PhoneSendActivity"
@@ -115,6 +135,46 @@
             </intent-filter>
         </activity>
 
+        <!-- Office TV 5.0, TV: the earthquake SOS / drill / all clear screen, over everything (also a locked or
+             sleeping screen). Its own task, so the share or app below it is back when it ends. -->
+        <activity
+            android:name=".SosActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.nikhil.officetv.sos"
+            android:theme="@style/OfficeTv.Cast"
+            android:turnScreenOn="true" />
+
+        <!-- Office TV 5.0, admin phone: set up from the admin QR code (the https admin page hands it over, like the TV's
+             phone QR code), send SOS / all clear / drill, make an admin QR code for another person. -->
+        <activity
+            android:name=".AdminActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="fs-office-tv.up.railway.app"
+                    android:path="/admin.html" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="officetv"
+                    android:host="admin" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".PhoneSendService"
             android:exported="false"
@@ -129,21 +189,11 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Full flavor only (removed from lite): lets Android 10+ open the cast screen on its own.
-             It receives no window content and performs no actions. -->
-        <service
-            android:name=".RemoteA11yService"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/a11y_config" />
-        </service>
+        <!-- Office TV 5.0.1: no Accessibility service. Google Play Protect blocks sideloaded apps that declare one
+             ("App blocked to protect your device"); "Display over other apps" opens the cast and SOS screens instead. -->
 
+        <!-- Power-on (BOOT_COMPLETED, and QUICKBOOT_POWERON on TVs that start from a quick-boot image) brings
+             Office TV to the front (AutoOpen); an app update only starts the service. -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

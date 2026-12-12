@@ -22,6 +22,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.nikhil.officetv.mirror.KeyFramePolicy;
 import com.nikhil.officetv.mirror.MirrorProtocol;
 
 import java.nio.ByteBuffer;
@@ -38,13 +39,36 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private FrameLayout root;
     private SurfaceView video;
     private View overlay;
-    private TextView overlayTitle, overlayText;
+    private TextView overlayTitle, overlayText, overlayDots;
+    /** 5.1.1: the waiting dots move while the overlay shows (a Handler, not an animator: CI turns animators off). */
+    private int dotsStep;
+    private final Runnable dotsTick = new Runnable() {
+        @Override
+        public void run() {
+            if (overlay == null || overlay.getVisibility() != View.VISIBLE || ending) return;
+            dotsStep = (dotsStep + 1) % 3;
+            overlayDots.setText(dotsStep == 0 ? "\u25CF  \u25CB  \u25CB" : dotsStep == 1 ? "\u25CB  \u25CF  \u25CB"
+                    : "\u25CB  \u25CB  \u25CF");
+            ui.postDelayed(this, DOTS_MS);
+        }
+    };
+    private static final long DOTS_MS = 400;
     private PhoneServer.Session session;
     private Surface surface;
-    private Thread decoder;
-    private volatile boolean decoding;
+    /** The running decoder thread; a thread whose loop sees another one here stops (it was replaced). */
+    private volatile Thread decoder;
+    /** The last stopped decoder thread: it may still be releasing its codec (a new one waits for it). */
+    private Thread stoppedDecoder;
+    /** The meeting breadcrumb (CrashLog) of this screen. */
+    private long meetingId;
+    /** stopDecoder on the main thread waits at most this long (Office TV 4.9; was 1.5 s). */
+    private static final long STOP_WAIT_UI_MS = 200;
+    private static final long STOP_WAIT_MS = 1500;
     private boolean ending, visible;
     private int videoW, videoH;
+    /** 5.1: "<phone name> is sharing" (phones 5.1+ send their name), and the name shown for this session. */
+    private PresenterBanner banner;
+    private String shownPhone = "";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -62,11 +86,18 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         overlay = buildOverlay();
         root.addView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        try {
+            banner = new PresenterBanner(this, root, kit, ui);
+        } catch (RuntimeException e) {
+            banner = null;
+            CrashLog.note(this, "Presenter banner: " + e);
+        }
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) layoutVideo();
         });
         setContentView(root);
         immersive();
+        meetingId = CrashLog.meetingStarted(this, "phone", "native", "");
         attach();
     }
 
@@ -102,7 +133,25 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         }));
         MirrorProtocol.Config c = s.config();
         if (c != null) setVideoSize(c.width, c.height);
+        shownPhone = "";
+        if (banner != null) banner.hide();
+        s.setDeviceListener(() -> ui.post(() -> showPhone(me)));
         DebugHooks.event("phone=screen opened");
+    }
+
+    /** The phone said its name: "<name> is sharing" (large for 10 s, then small in the corner), like a laptop. */
+    private void showPhone(PhoneServer.Session me) {
+        if (me != session || ending) return;
+        final Presenter p = Presenter.of(me.deviceName(), "", Presenter.PHONE);
+        if (p == null || p.name.equals(shownPhone)) return;
+        shownPhone = p.name;
+        CrashLog.meetingPresenter(meetingId, p.name);
+        DebugHooks.event("phone=presenter " + p.describe());
+        if (banner == null) return;
+        banner.showBig(p.title(), p.detail());
+        banner.later(() -> {
+            if (me == session && !ending) banner.showSmall(p.title());
+        }, CastActivity.PRESENTER_BIG_MS);
     }
 
     @Override
@@ -138,6 +187,8 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
 
     @Override
     protected void onDestroy() {
+        CrashLog.meetingEnded(this, meetingId, "phone-closed");
+        ui.removeCallbacks(dotsTick);
         stopDecoder();
         PhoneServer.Session s = session;
         if (s != null && !s.ended) s.end("Mirroring ended on the TV.", false);
@@ -166,6 +217,8 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private void end(boolean goHome) {
         if (ending) return;
         ending = true;
+        if (banner != null) banner.hide();
+        CrashLog.meetingEnded(this, meetingId, goHome ? "phone-ended" : "phone-hidden");
         stopDecoder();
         DebugHooks.event("phone=screen closed");
         if (goHome && visible) {
@@ -230,20 +283,34 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         if (decoder != null || surface == null || session == null || ending) return;
         final PhoneServer.Session s = session;
         final Surface out = surface;
-        decoding = true;
-        decoder = new Thread(() -> decodeLoop(s, out), "otv-phone-decode");
-        decoder.setPriority(Thread.MAX_PRIORITY);
-        decoder.start();
+        final Thread prev = stoppedDecoder;
+        Thread t = new Thread(() -> {
+            // Never two decoders at once: the stopped one releases its codec first (at most 3 s).
+            if (prev != null && prev != Thread.currentThread()) {
+                try {
+                    prev.join(3000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (prev.isAlive()) CrashLog.note(this, "Phone decoder: the previous one did not stop in time.");
+            }
+            decodeLoop(s, out);
+        }, "otv-phone-decode");
+        t.setPriority(Thread.MAX_PRIORITY);
+        decoder = t;
+        t.start();
     }
 
     private void stopDecoder() {
-        decoding = false;
         Thread t = decoder;
         decoder = null;
         if (t != null) {
+            stoppedDecoder = t;
             t.interrupt();
+            // The decoder releases its own codec; on the main thread only a short wait (the picture must not freeze).
+            boolean onMain = Looper.myLooper() == Looper.getMainLooper();
             try {
-                t.join(1500);
+                t.join(onMain ? STOP_WAIT_UI_MS : STOP_WAIT_MS);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
@@ -258,12 +325,20 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         int rendered = 0, failures = 0;
         long lastLog = 0;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        // 5.1.1: until the decoder shows a picture, ask the phone for a key frame every second (5.1.1 phones then make
+        // their screen draw a frame even when it is still), and give a decoder that swallows key frames a fresh start.
+        final KeyFramePolicy.Receiver watch = new KeyFramePolicy.Receiver();
         try {
-            while (decoding && !s.ended) {
-                MirrorProtocol.Config c = s.config();
-                if (c == null) {
-                    s.poll(50);
-                    continue;
+            while (decoder == Thread.currentThread() && !s.ended) {
+                if (watch.shouldAsk(SystemClock.elapsedRealtime())) s.requestKeyFrame();
+                // Waits without taking frames (poll() here could lose the key frame that comes with the CONFIG).
+                MirrorProtocol.Config c = s.awaitConfig(50);
+                if (c == null) continue;
+                if (codec != null && watch.decoderStalled(SystemClock.elapsedRealtime())) {
+                    CrashLog.note(this, "Phone decoder: no picture from the key frames, starting a new decoder.");
+                    DebugHooks.event("phone=decoder restarted (no picture)");
+                    release(codec);
+                    codec = null;
                 }
                 if (codec == null || s.configSeq() != seq) {
                     seq = s.configSeq();
@@ -283,7 +358,14 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                         }
                         current = c;
                         needKey = true;
+                        watch.onDecoderStarted(SystemClock.elapsedRealtime());
                         s.requestKeyFrame();
+                        String name = "";
+                        try {
+                            name = codec.getName();
+                        } catch (RuntimeException ignored) {
+                        }
+                        CrashLog.meetingPath("phone", "native", c.width + "x" + c.height + " " + name);
                     }
                 }
                 MirrorProtocol.Frame f = s.poll(10);
@@ -298,6 +380,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                                 b.put(f.payload, f.dataOffset(), len);
                                 codec.queueInputBuffer(idx, 0, len, f.ptsUs, 0);
                                 needKey = false;
+                                if (f.key) watch.onKeyFed(SystemClock.elapsedRealtime());
                             } else {
                                 codec.queueInputBuffer(idx, 0, 0, f.ptsUs, 0);
                                 needKey = true;
@@ -316,6 +399,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                         int o = codec.dequeueOutputBuffer(info, 0);
                         if (o >= 0) {
                             codec.releaseOutputBuffer(o, true);
+                            watch.onDecoded();
                             if (rendered++ == 0) {
                                 DebugHooks.event("phone=decoding first frame " + current.width + "x" + current.height);
                                 ui.post(this::hideOverlay);
@@ -421,6 +505,14 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = kit.dp(10);
         box.addView(overlayText, lp);
+        // Shows the TV is waiting, not stuck. It also keeps a TV that mirrors itself (CI: one emulator is both the
+        // phone and the TV) from having a still screen, which gives the phone's screen capture no frame.
+        overlayDots = kit.text("\u25CF  \u25CB  \u25CB", 18, UiKit.MUTED, false);
+        overlayDots.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        dl.topMargin = kit.dp(16);
+        box.addView(overlayDots, dl);
         TextView hint = kit.text("Press Back on the remote to stop.", 15, UiKit.MUTED, false);
         hint.setGravity(Gravity.CENTER);
         hint.setAlpha(0.8f);
@@ -435,9 +527,12 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         overlayTitle.setText(title);
         overlayText.setText(text);
         overlay.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(dotsTick);
+        ui.postDelayed(dotsTick, DOTS_MS);
     }
 
     private void hideOverlay() {
+        ui.removeCallbacks(dotsTick);
         overlay.setVisibility(View.GONE);
     }
 

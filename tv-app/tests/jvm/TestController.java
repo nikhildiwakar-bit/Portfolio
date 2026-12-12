@@ -24,8 +24,10 @@ final class TestController implements Closeable {
 
     final String relay;
     final RelayCrypto crypto;
+    /** Office TV 4.9+: t2l pushes this controller's key opens (a laptop in the line). Guarded by acks. */
+    final List<JSONObject> pushes = new java.util.ArrayList<>();
     private final SSLSocketFactory sf;
-    private final List<JSONObject> acks = new ArrayList<>();
+    final List<JSONObject> acks = new ArrayList<>();
     private final List<Integer> ackSizes = new ArrayList<>();
     private volatile HttpURLConnection conn;
     private volatile boolean opened;
@@ -85,6 +87,13 @@ final class TestController implements Closeable {
             String plain = crypto.open(body);
             if (plain == null) return;
             JSONObject m = new JSONObject(plain);
+            if ("t2l".equals(m.optString("dir"))) {
+                synchronized (acks) {
+                    pushes.add(m);
+                    acks.notifyAll();
+                }
+                return;
+            }
             if (!"t2c".equals(m.optString("dir"))) return;
             synchronized (acks) {
                 acks.add(m);

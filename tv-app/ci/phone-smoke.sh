@@ -115,7 +115,10 @@ if wait_until 20 mirror_on_screen; then pass "phone: PhoneMirrorActivity resumed
 if wait_until 30 logged 'phone=decoding first frame'; then
     pass "phone: TV decoded frames ($(grep -oE 'phone=decoding first frame [0-9x]+' "$LOGCAT_FILE" | tail -n 1))"
 else
-    fail "phone: no decoded frame within 30 s ($(grep -oE 'OTV_TEST (phone|sender)=.*' "$LOGCAT_FILE" | tail -n 3 | tr '\n' ' '))"
+    # The video lines only (sound lines come 100 times as often): did the phone's encoder put anything out (sender=config,
+    # sender=frames), did the TV get it (phone=config), did the phone nudge its screen (sender=nudge, 5.1.1)?
+    vid=$(log_from "$SESSION_FROM" | grep -oE 'OTV_TEST (phone=(config|decoder)|sender=(config|frames|nudge)).*' | tail -n 6 | tr '\n' ' ')
+    fail "phone: no decoded frame within 30 s (video: ${vid:-no config, no frames}; last: $(grep -oE 'OTV_TEST (phone|sender)=.*' "$LOGCAT_FILE" | tail -n 3 | tr '\n' ' '))"
 fi
 sleep 6
 d=$(grep -oE 'phone=decoding frames=[0-9]+ received=[0-9]+ dropped=[0-9]+' "$LOGCAT_FILE" | tail -n 1)

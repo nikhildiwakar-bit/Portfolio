@@ -29,6 +29,13 @@ const shortKey = await c.subtle.importKey('raw', shortKeyBytes, 'AES-GCM', false
 const shortPlain = '{"v":1,"dir":"c2t","id":"shortcode1","ts":1760000000000,"cmd":"ping","args":{}}';
 const shortCt = new Uint8Array(await c.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(shortTopic), tagLength: 128 }, shortKey, enc.encode(shortPlain)));
 
+// Office TV 4.9+ line mode: a personal code = the TV code + 2 digits; same topic as the TV code, its own v3 key.
+const slot = '482137';
+const slotKeyBytes = await sha('officetv/key/v3:' + slot);
+const slotKey = await c.subtle.importKey('raw', slotKeyBytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+const slotPlain = '{"v":1,"dir":"t2l","id":"slotpush01","ts":1760000000000,"ticket":"k3j9x0a2m1p4q8r2","q":"turn","ms":60000}';
+const slotCt = new Uint8Array(await c.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(shortTopic), tagLength: 128 }, slotKey, enc.encode(slotPlain)));
+
 writeFileSync(new URL('./vectors.json', import.meta.url), JSON.stringify({
   code, displayCode: '7K3M9-QX2TD', topic, keyHex: hex(keyBytes),
   message: { ivHex: hex(iv), plaintext, envelope },
@@ -45,8 +52,14 @@ writeFileSync(new URL('./vectors.json', import.meta.url), JSON.stringify({
     { input: '482', output: null },
     { input: '48213', output: null },
     { input: '48A1', output: null },
+    { input: '482137', output: '482137' },
+    { input: '4821 37', output: '482137' },
+    { input: '4821-37', output: '482137' },
+    { input: '4821370', output: null },
   ],
   short: { code: short, displayCode: short, topic: shortTopic, keyHex: hex(shortKeyBytes),
     message: { ivHex: hex(iv), plaintext: shortPlain, envelope: 'otv1.' + b64u(iv) + '.' + b64u(shortCt) } },
+  slot: { code: slot, tvCode: short, displayCode: '4821-37', topic: shortTopic, keyHex: hex(slotKeyBytes),
+    message: { ivHex: hex(iv), plaintext: slotPlain, envelope: 'otv1.' + b64u(iv) + '.' + b64u(slotCt) } },
 }, null, 2) + '\n');
 console.log(topic, envelope.length);

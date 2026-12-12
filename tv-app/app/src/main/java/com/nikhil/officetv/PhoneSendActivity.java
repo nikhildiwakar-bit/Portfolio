@@ -31,6 +31,7 @@ public class PhoneSendActivity extends Activity {
     private static final int REQ_CAPTURE = 1;
     private static final int REQ_PERMISSIONS = 2;
     private static final String RECORD_AUDIO = "android.permission.RECORD_AUDIO";
+    private static final String POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
     private static final String KEY_ASKING = "asking";
     private static final String KEY_ASKING_SOUND = "askingSound";
 
@@ -40,6 +41,9 @@ public class PhoneSendActivity extends Activity {
     private TextView tvName, status, emptyText;
     private Button primary, scan;
     private View tvCard;
+    /** Office TV 5.0: the earthquake SOS card (admin phones only) and its last-sent line; the hint for other phones. */
+    private View adminCard;
+    private TextView adminTitle, adminLast, adminHint;
     private GradientDrawable statusBg;
     private final Runnable changed = this::refresh;
     /** The permission dialog is up (its answer continues to the screen-capture request); kept across recreation. */
@@ -174,9 +178,10 @@ public class PhoneSendActivity extends Activity {
 
     @TargetApi(29)
     private String[] missingPermissions() {
-        // Only what mirroring needs, so the phone asks as little as possible: the sound. (Notifications are left
-        // out on purpose: Android shows its own screen-sharing indicator, and Stop is in this screen.)
-        String[] wanted = {RECORD_AUDIO};
+        // Only what mirroring needs, so the phone asks as little as possible: the sound, and (Android 13+) notifications,
+        // in the same dialog: without them the "mirroring stopped, because ..." notification (4.8) never shows while
+        // another app is in front, and Stop is only in this screen. Mirroring never waits for either answer.
+        String[] wanted = Build.VERSION.SDK_INT >= 33 ? new String[] {RECORD_AUDIO, POST_NOTIFICATIONS} : new String[] {RECORD_AUDIO};
         int n = 0;
         String[] missing = new String[wanted.length];
         for (String p : wanted) {
@@ -236,6 +241,9 @@ public class PhoneSendActivity extends Activity {
         head.addView(names);
         page.addView(head, fill(0, 0, 0, ui.dp(22)));
 
+        adminCard = adminCard();
+        page.addView(adminCard, fill(0, 0, 0, ui.dp(14)));
+
         LinearLayout card = cardBox();
         card.setBackground(ui.rounded(UiKit.CARD, UiKit.ACCENT_DARK, 18, 1.5f));
         TextView eyebrow = ui.text("TV", 12, UiKit.ACCENT, true);
@@ -287,7 +295,11 @@ public class PhoneSendActivity extends Activity {
         }
         page.addView(how, fill(0, 0, 0, ui.dp(14)));
         page.addView(ui.text("The phone and the TV must be on the same Wi-Fi. Only the TV in the QR code can "
-                + "receive your screen.", 13, UiKit.MUTED, false), fill(ui.dp(2), 0, ui.dp(2), ui.dp(18)));
+                + "receive your screen. A phone's web browser cannot share the phone screen: this app is needed.",
+                13, UiKit.MUTED, false), fill(ui.dp(2), 0, ui.dp(2), ui.dp(8)));
+        adminHint = ui.text("School admins (earthquake SOS): set up as admin: scan the admin QR code with the camera.",
+                13, UiKit.MUTED, false);
+        page.addView(adminHint, fill(ui.dp(2), 0, ui.dp(2), ui.dp(18)));
         // Safety net for a display that Android describes like a phone: turn this install into the TV.
         Button asTv = ui.button("This device is the TV: show the TV code", 14, false, v -> useAsTv());
         asTv.setAlpha(0.85f);
@@ -300,6 +312,62 @@ public class PhoneSendActivity extends Activity {
         scroll.addView(page, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
+    }
+
+    /** Office TV 5.0: SEND EARTHQUAKE SOS, ALL CLEAR, Practice drill, Create admin QR (admin phones; AdminActivity). */
+    private View adminCard() {
+        LinearLayout c = cardBox();
+        c.setBackground(ui.rounded(UiKit.CARD, UiKit.BAD, 18, 1.5f));
+        TextView eyebrow = ui.text("EARTHQUAKE SOS", 12, UiKit.BAD, true);
+        eyebrow.setLetterSpacing(0.14f);
+        c.addView(eyebrow, fill(0, 0, 0, ui.dp(4)));
+        adminTitle = ui.text("", 15, UiKit.FG, false);
+        c.addView(adminTitle, fill(0, 0, 0, ui.dp(12)));
+        Button sos = ui.button("SEND EARTHQUAKE SOS", 22, true, v -> AdminActivity.open(this, AdminActivity.SOS));
+        sos.setBackground(ui.rounded(android.graphics.Color.parseColor("#C62828"),
+                android.graphics.Color.parseColor("#FF8A80"), 14, 2));
+        sos.setTextColor(android.graphics.Color.WHITE);
+        sos.setPadding(ui.dp(18), ui.dp(24), ui.dp(18), ui.dp(24));
+        c.addView(sos, fill(0, 0, 0, ui.dp(10)));
+        Button clear = ui.button("ALL CLEAR", 18, true, v -> AdminActivity.open(this, AdminActivity.CLEAR));
+        clear.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(14));
+        c.addView(clear, fill(0, 0, 0, ui.dp(10)));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(ui.button("Practice drill", 15, false, v -> AdminActivity.open(this, AdminActivity.DRILL)), half);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        half2.setMargins(ui.dp(10), 0, 0, 0);
+        row.addView(ui.button("Create admin QR", 15, false, v -> AdminActivity.open(this, AdminActivity.CREATE)), half2);
+        c.addView(row, fill(0, 0, 0, ui.dp(10)));
+        adminLast = ui.text("", 13, UiKit.MUTED, false);
+        c.addView(adminLast, fill(0, 0, 0, ui.dp(6)));
+        Button remove = ui.button("Remove admin from this phone", 13, false, v -> AdminActivity.open(this, AdminActivity.REMOVE));
+        remove.setAlpha(0.8f);
+        c.addView(remove, fill(0, 0, 0, 0));
+        return c;
+    }
+
+    private void refreshAdmin() {
+        com.nikhil.officetv.sos.SosCrypto.AdminBlob a = Prefs.admin(this);
+        adminCard.setVisibility(a != null ? View.VISIBLE : View.GONE);
+        adminHint.setVisibility(a != null ? View.GONE : View.VISIBLE);
+        if (a == null) return;
+        adminTitle.setText("Admin: " + a.label + ". Sends the alarm to every Office TV in the school (needs internet). "
+                + "Every button asks your PIN.");
+        String sent = Prefs.sosSent(this);
+        String last = "";
+        if (sent != null) {
+            String[] p = sent.split(",", 3);
+            try {
+                String what = AdminActivity.SOS.equals(p[0]) ? "SOS" : AdminActivity.CLEAR.equals(p[0]) ? "All clear" : "Drill";
+                last = "Last sent from this phone: " + what + " at " + SosManager.hhmm(Long.parseLong(p[1]))
+                        + (p.length > 2 && !p[2].isEmpty() ? " · " + p[2] : "");
+            } catch (RuntimeException ignored) {
+            }
+        }
+        adminLast.setText(last);
+        adminLast.setVisibility(last.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void useAsTv() {
@@ -332,6 +400,7 @@ public class PhoneSendActivity extends Activity {
 
     private void refresh() {
         if (status == null) return;
+        refreshAdmin();
         PhoneSendService.State s = PhoneSendService.state();
         boolean active = s == PhoneSendService.State.STREAMING || s == PhoneSendService.State.CONNECTING;
         String name = active && !PhoneSendService.tvName().isEmpty() ? PhoneSendService.tvName()

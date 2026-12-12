@@ -32,6 +32,7 @@ public final class MirrorProtocolTest {
         base64();
         sizes();
         audio();
+        device();
         loopback();
         System.out.println(pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
@@ -264,6 +265,30 @@ public final class MirrorProtocolTest {
         ok(MirrorProtocol.capsFlags(MirrorProtocol.capsPayload(MirrorProtocol.CAP_AUDIO)) == MirrorProtocol.CAP_AUDIO,
                 "CAPS round trip");
         ok(MirrorProtocol.capsFlags(new byte[0]) == 0 && MirrorProtocol.capsFlags(null) == 0, "empty CAPS: no sound");
+    }
+
+    /** 5.1: DEVICE (phone -> TV), the phone's name; additive (older TVs skip unknown types). */
+    static void device() throws Exception {
+        System.out.println("-- DEVICE (5.1): the phone's name");
+        ok(MirrorProtocol.T_DEVICE == 9, "DEVICE is type 9 (after CAPS 8)");
+        ok("Pixel 7".equals(MirrorProtocol.deviceName(MirrorProtocol.devicePayload("  Pixel\n 7 "))), "round trip, cleaned");
+        ok("Asha 's Galaxy".equals(MirrorProtocol.deviceName("Asha\u202e's\u200b Galaxy".getBytes("UTF-8"))),
+                "bidi and invisible characters removed");
+        StringBuilder l = new StringBuilder();
+        for (int i = 0; i < 60; i++) l.append('p');
+        ok(MirrorProtocol.cleanDeviceName(l.toString()).length() == MirrorProtocol.DEVICE_NAME_MAX, "at most 40 characters");
+        ok(MirrorProtocol.cleanDeviceName("\uD83D\uDE00" + l).length() <= 40, "an emoji at the start is kept whole");
+        ok("".equals(MirrorProtocol.deviceName(null)) && "".equals(MirrorProtocol.deviceName(new byte[0]))
+                && "".equals(MirrorProtocol.deviceName(new byte[2000])), "empty or oversized: no name");
+        // A TV that does not know DEVICE reads past it like any unknown type, then the CONFIG that follows.
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        MirrorProtocol.writeMessage(o, MirrorProtocol.T_DEVICE, MirrorProtocol.devicePayload("Pixel 7"));
+        MirrorProtocol.writeMessage(o, MirrorProtocol.T_PING, null);
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(o.toByteArray()));
+        MirrorProtocol.Message m1 = MirrorProtocol.readMessage(in);
+        MirrorProtocol.Message m2 = MirrorProtocol.readMessage(in);
+        ok(m1.type == 9 && "Pixel 7".equals(MirrorProtocol.deviceName(m1.payload)) && m2.type == MirrorProtocol.T_PING,
+                "framed like every message: the next one follows");
     }
 
     static void loopback() throws Exception {

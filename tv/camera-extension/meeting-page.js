@@ -1,4 +1,4 @@
-// Office TV Camera, in the meeting page itself (Google Meet, Zoom, Teams). Runs before the page's own scripts.
+// Office TV Helper (camera part), in the meeting page itself (Google Meet, Zoom, Teams). Runs before the page's own scripts.
 // Adds "Office TV camera" to the page's camera list while an Office TV tab in this browser shares to a TV that
 // has a camera. When the page asks for that camera, the picture comes from the Office TV tab over a WebRTC
 // link inside this computer; every other camera and microphone request goes to the browser unchanged.

@@ -11,8 +11,8 @@ import java.security.SecureRandom;
 import java.util.Locale;
 
 /**
- * Small settings store: pairing code, TV name, relay URL, the keep-screen-on switch, the phone mirroring secret
- * (TV) and the last TV a phone shared to (phone).
+ * Small settings store: pairing code (and when it is renewed), the TV's permanent id, TV name, relay URL, the
+ * keep-screen-on switch, the phone mirroring secret (TV) and the last TV a phone shared to (phone).
  */
 final class Prefs {
     static final String DEFAULT_RELAY = "https://ntfy.sh";
@@ -28,14 +28,46 @@ final class Prefs {
 
     /** Why the last screen share on this TV ended, and when (shown on the home screen). */
     static void lastCastEnd(Context c, String reason) {
+        lastCastEnd(c, reason, System.currentTimeMillis(), "");
+    }
+
+    /** Office TV 5.1: the same with who shared (the presenter's name, "" if the website did not send one). */
+    static void lastCastEnd(Context c, String reason, String who) {
+        lastCastEnd(c, reason, System.currentTimeMillis(), who);
+    }
+
+    /** Office TV 4.9: the same with the time it ended (a share found at the next start ended earlier). */
+    static void lastCastEnd(Context c, String reason, long at, String who) {
+        String w = Presenter.cleanName(who);
         p(c).edit().putString("last_cast_end", reason == null ? "" : reason)
-                .putLong("last_cast_end_at", System.currentTimeMillis()).apply();
+                .putLong("last_cast_end_at", at).putString("last_cast_by", w == null ? "" : w).apply();
+    }
+
+    /**
+     * The home screen's line about the last share: "Last share: Nikhil Diwakar, ended 11:47 (the laptop stopped
+     * sharing)" (5.1: who shared, when the website sent a name), else "Last share ended: <reason> at 11:47"; null if none.
+     */
+    static String lastShareLine(Context c) {
+        return lastShareLine(p(c).getString("last_cast_end", null), p(c).getLong("last_cast_end_at", 0),
+                p(c).getString("last_cast_by", ""));
+    }
+
+    static String lastShareLine(String r, long at, String who) {
+        String text = lastCastEndText(r, at);
+        if (text == null) return null;
+        String w = Presenter.cleanName(who);
+        if (w == null) return "Last share ended: " + text;
+        String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
+        String why = text.substring(0, text.length() - (" at " + time).length());
+        return "Last share: " + w + ", ended " + time + " (" + why + ")";
     }
 
     /** "<plain reason> at 14:32", or null if no share has ended yet. */
     static String lastCastEndText(Context c) {
-        String r = p(c).getString("last_cast_end", null);
-        long at = p(c).getLong("last_cast_end_at", 0);
+        return lastCastEndText(p(c).getString("last_cast_end", null), p(c).getLong("last_cast_end_at", 0));
+    }
+
+    static String lastCastEndText(String r, long at) {
         if (r == null || at == 0) return null;
         String why;
         switch (r) {
@@ -49,10 +81,39 @@ final class Prefs {
             case "stopped": why = "the laptop stopped sharing"; break;
             case "message": why = "a problem was shown on the TV"; break;
             case "replaced": why = "another laptop started sharing"; break;
+            case "page-conflict": why = "another TV has the same code (this TV got a new one)"; break;
+            case "unexpected": why = "Office TV stopped unexpectedly during the share (see Problem report)"; break;
+            case "tv-restarted": why = "the TV restarted or lost power during the share"; break;
+            case "renderer-crashed": why = "the TV's web engine crashed"; break;
+            case "renderer-killed": why = "Android closed the TV's web engine (low memory)"; break;
             default: why = r.startsWith("message: ") ? "the TV showed \"" + r.substring(9) + "\"" : r;
         }
         String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
         return why + " at " + time;
+    }
+
+    /** A laptop was refused because this TV was showing another one (shown on the home screen, for support). */
+    static void castRefused(Context c, String what) {
+        p(c).edit().putString("last_cast_refused", what == null ? "" : what)
+                .putLong("last_cast_refused_at", System.currentTimeMillis()).apply();
+    }
+
+    /** "<what> at 14:32", or null if no laptop was ever refused. */
+    static String castRefusedText(Context c) {
+        String r = p(c).getString("last_cast_refused", null);
+        long at = p(c).getLong("last_cast_refused_at", 0);
+        if (r == null || at == 0) return null;
+        String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
+        return r + " at " + time;
+    }
+
+    /** Office TV 4.9: the newest Android exit reason already recorded (CrashLog, Android 11+). */
+    static long exitSeenAt(Context c) {
+        return p(c).getLong("exit_seen_at", 0);
+    }
+
+    static void setExitSeenAt(Context c, long at) {
+        p(c).edit().putLong("exit_seen_at", at).apply();
     }
 
     /**
@@ -79,6 +140,46 @@ final class Prefs {
         p(c).edit().putBoolean("camera_asked", true).apply();
     }
 
+    // ---------- Office TV when the TV turns on (4.9, AutoOpen) ----------
+
+    /** "When the TV turns on": true = Office TV comes to the front (default), false = the TV's own home screen. */
+    static boolean autoOpen(Context c) {
+        return p(c).getBoolean("auto_open", true);
+    }
+
+    static void setAutoOpen(Context c, boolean on) {
+        p(c).edit().putBoolean("auto_open", on).apply();
+    }
+
+    /** The last automatic opening: why ("screen on", "boot", ...) and result (AutoOpenPolicy.OK, ...). */
+    static void lastAutoOpen(Context c, String why, String result) {
+        p(c).edit().putString("auto_open_why", why == null ? "" : why)
+                .putString("auto_open_result", result == null ? "" : result)
+                .putLong("auto_open_at", System.currentTimeMillis()).apply();
+    }
+
+    /** "ok", "blocked-setup", "lost-race", or "" before the first one. */
+    static String lastAutoOpenResult(Context c) {
+        return p(c).getString("auto_open_result", "");
+    }
+
+    /** E.g. "ok (screen on, 08:01)", or null before the first automatic opening. */
+    static String lastAutoOpenText(Context c) {
+        long at = p(c).getLong("auto_open_at", 0);
+        String time = at == 0 ? null
+                : new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
+        return AutoOpenPolicy.describe(lastAutoOpenResult(c), p(c).getString("auto_open_why", ""), time);
+    }
+
+    /** True once "Make Office TV the home app" was tried and the TV did not allow it (the row is not shown again). */
+    static boolean homeAppAsked(Context c) {
+        return p(c).getBoolean("home_app_asked", false);
+    }
+
+    static void setHomeAppAsked(Context c) {
+        p(c).edit().putBoolean("home_app_asked", true).apply();
+    }
+
     static boolean keepAwake(Context c) {
         return p(c).getBoolean("keep_awake", true);
     }
@@ -89,7 +190,8 @@ final class Prefs {
 
     /**
      * The TV's 4-digit code (PROTOCOL.md section 1). Created on first use; a code from an older app version
-     * (10 symbols) is replaced by a 4-digit one.
+     * (10 symbols) is replaced by a 4-digit one. Office TV 4.9+ keeps it across restarts; CodeLifetime says when it
+     * is renewed.
      */
     static synchronized String pairCode(Context c) {
         String raw = p(c).getString("pair_code", null);
@@ -108,6 +210,43 @@ final class Prefs {
         } while (v.equals(old));
         p(c).edit().putString("pair_code", v).apply();
         return v;
+    }
+
+    /** When the code is renewed (CodeLifetime), as saved. */
+    static synchronized CodeLifetime codeLifetime(Context c) {
+        SharedPreferences s = p(c);
+        CodeLifetime l = new CodeLifetime();
+        l.renewAt = s.getLong("code_renew_at", 0);
+        l.conflict = s.getBoolean("code_conflict", false);
+        String m = s.getString("code_meeting", "");
+        l.meetingCode = m == null ? "" : m;
+        return l;
+    }
+
+    static synchronized void saveCodeLifetime(Context c, CodeLifetime l) {
+        p(c).edit().putLong("code_renew_at", l.renewAt).putBoolean("code_conflict", l.conflict)
+                .putString("code_meeting", l.meetingCode).apply();
+    }
+
+    /**
+     * This TV's permanent random id (16 base-36 characters), made once and never renewed (not even with a new code),
+     * in the status object as "tvId": a website can tell two TVs that answer the same code apart.
+     */
+    static synchronized String tvId(Context c) {
+        String v = p(c).getString("tv_id", null);
+        if (v != null && v.matches("[a-z0-9]{16}")) return v;
+        String abc = "0123456789abcdefghijklmnopqrstuvwxyz";
+        StringBuilder b = new StringBuilder(16);
+        for (int i = 0; i < 16; i++) b.append(abc.charAt(RNG.nextInt(abc.length())));
+        v = b.toString();
+        p(c).edit().putString("tv_id", v).apply();
+        return v;
+    }
+
+    /** True once someone gave this TV a name (Rename TV); false while every TV says "Office TV". */
+    static boolean hasCustomName(Context c) {
+        String v = cleanName(p(c).getString("tv_name", null));
+        return v != null && !v.equals(defaultTvName());
     }
 
     /** Name shown to controllers, e.g. "Conference Dahua". Defaults to the TV's maker and model. */
@@ -195,5 +334,108 @@ final class Prefs {
     static void setDeviceMode(Context c, String mode) {
         if (mode == null) p(c).edit().remove("device_mode").apply();
         else p(c).edit().putString("device_mode", mode).apply();
+    }
+
+    // ---------- "Many laptops" line mode (Office TV 4.9+, QueueManager) ----------
+
+    /** True in "Many laptops (line of up to 10)" mode; false (default) for "One laptop at a time". */
+    static boolean lineMode(Context c) {
+        return "line".equals(p(c).getString("share_mode", "single"));
+    }
+
+    static void setLineMode(Context c, boolean line) {
+        p(c).edit().putString("share_mode", line ? "line" : "single").apply();
+    }
+
+    /** The called person's turn window in seconds: 30, 60 (default) or 120. */
+    static int turnWindowS(Context c) {
+        int v = p(c).getInt("turn_window_s", 60);
+        return v == 30 || v == 120 ? v : 60;
+    }
+
+    static void setTurnWindowS(Context c, int s) {
+        p(c).edit().putInt("turn_window_s", s == 30 || s == 120 ? s : 60).apply();
+    }
+
+    /** The saved line (LineModel.toJson), "" if none. */
+    static String queueState(Context c) {
+        String v = p(c).getString("queue_state", "");
+        return v == null ? "" : v;
+    }
+
+    /** Written with commit() (call it off the main thread): it must survive a crash or power cut right after. */
+    static void saveQueueState(Context c, String json) {
+        p(c).edit().putString("queue_state", json == null ? "" : json).commit();
+    }
+
+    /** True once a website that knows the line ("queue" command) has contacted this TV: personal codes work. */
+    static boolean queueSiteSeen(Context c) {
+        return p(c).getBoolean("queue_site_seen", false);
+    }
+
+    static void setQueueSiteSeen(Context c, boolean seen) {
+        p(c).edit().putBoolean("queue_site_seen", seen).apply();
+    }
+
+    /** Office TV 4.9: an Office TV screen is started (visible); kept across a process death (OfficeTvApp.afterProblem). */
+    static void setInFront(Context c, boolean on) {
+        p(c).edit().putBoolean("in_front", on).apply();
+    }
+
+    static boolean wasInFront(Context c) {
+        return p(c).getBoolean("in_front", false);
+    }
+
+    // ---------- Office TV 5.0: earthquake SOS ----------
+
+    /** TV: SosPolicy.save() (the running alarm, the newest clear, recent ids), written with commit(). */
+    static String sosState(Context c) {
+        return p(c).getString("sos_state", null);
+    }
+
+    static void saveSosState(Context c, String json) {
+        p(c).edit().putString("sos_state", json).commit();
+    }
+
+    /** TV: "alarm,music" volumes from before the siren raised them (null when nothing is to be put back). */
+    static String sosSavedVolumes(Context c) {
+        return p(c).getString("sos_volumes", null);
+    }
+
+    static void setSosSavedVolumes(Context c, String v) {
+        if (v == null) p(c).edit().remove("sos_volumes").commit();
+        else p(c).edit().putString("sos_volumes", v).commit();
+    }
+
+    /** Phone: this phone's admin key (the admin QR's l=&s=&i=&k=, still encrypted with the admin's PIN), or null. */
+    static com.nikhil.officetv.sos.SosCrypto.AdminBlob admin(Context c) {
+        return com.nikhil.officetv.sos.SosCrypto.AdminBlob.parse(p(c).getString("sos_admin", null));
+    }
+
+    static void setAdmin(Context c, com.nikhil.officetv.sos.SosCrypto.AdminBlob b) {
+        if (b == null) p(c).edit().remove("sos_admin").remove("sos_sent").apply();
+        else p(c).edit().putString("sos_admin", b.query()).apply();
+    }
+
+    /** Phone: what this admin phone last sent, "kind,ts,result" (shown on the admin card), or null. */
+    static String sosSent(Context c) {
+        return p(c).getString("sos_sent", null);
+    }
+
+    static void setSosSent(Context c, String kind, long ts, String result) {
+        p(c).edit().putString("sos_sent", kind + "," + ts + "," + (result == null ? "" : result.replace(',', ';'))).apply();
+    }
+
+    /** Phone: wrong PINs in a row and when the last one was typed (a short wait after 5). */
+    static int pinFailures(Context c) {
+        return p(c).getInt("sos_pin_fail", 0);
+    }
+
+    static long pinFailedAt(Context c) {
+        return p(c).getLong("sos_pin_fail_at", 0);
+    }
+
+    static void setPinFailures(Context c, int n) {
+        p(c).edit().putInt("sos_pin_fail", n).putLong("sos_pin_fail_at", System.currentTimeMillis()).apply();
     }
 }

@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only needed so Android 10+ lets Office TV open its cast screen from the background.
-     No window content, no gestures, and almost no events (announcements only). -->
+<!-- Needed so Android 10+ lets Office TV open its cast screen from the background, and come back to the front
+     when the TV is switched on. No window content, no gestures, no actions. Events: announcements, and "a window
+     appeared" from the TV's home screen apps only (Google's TV launchers here; RemoteA11yService adds the home
+     screen apps it finds on the TV), so Office TV notices a launcher taking the screen right after power-on. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeAnnouncement"
+    android:accessibilityEventTypes="typeAnnouncement|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/a11y_desc"
-    android:notificationTimeout="1000" />
+    android:notificationTimeout="100"
+    android:packageNames="com.google.android.tvlauncher,com.google.android.apps.tv.launcherx,com.google.android.leanbacklauncher" />

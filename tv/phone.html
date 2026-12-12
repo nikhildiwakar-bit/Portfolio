@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://ntfy.sh wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://mqtt.eclipseprojects.io; base-uri 'none'; form-action 'none'">
-<meta name="description" content="Show your phone's screen on the office TV: scan the QR code on the TV and allow screen sharing.">
+<meta name="description" content="Show your phone's screen on the office TV: scan the QR code on the TV, then use the phone's built-in Cast or the Office TV app.">
 <title>Office TV · Share your phone screen</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e7c74'/%3E%3Crect x='6.5' y='8.5' width='19' height='12.5' rx='2.5' fill='none' stroke='white' stroke-width='2.2'/%3E%3Cpath d='M12 25h8' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
@@ -52,6 +52,10 @@ a { color: var(--accent); }
 .school { height: 34px; width: auto; margin-left: auto; background: #fff; border-radius: 8px; padding: 3px 8px; flex: none; }
 .btn:disabled { opacity: .7; cursor: default; }
 .status { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 15px; }
+.eyebrow { margin: 0 0 6px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.castName { margin: 4px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--text);
+  font-size: 26px; line-height: 1.25; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
+.hi { margin: 4px 0 12px; color: var(--text); }
 .status[data-kind="ok"] { background: var(--accent-soft); }
 .status[data-kind="bad"] { background: #fdecec; color: #8a1c1c; }
 @media (prefers-color-scheme: dark) { .status[data-kind="bad"] { background: #3a1616; color: #ffc9c9; } }
@@ -76,10 +80,44 @@ a { color: var(--accent); }
     </div>
   </section>
 
+  <section class="card" id="noApp" hidden>
+    <p class="eyebrow">Option 1 · no app needed</p>
+    <h1>Share without an app</h1>
+    <p>Your phone can show its screen on the TV by itself, with its built-in Cast. On the phone, choose this TV:</p>
+    <p class="castName" id="castName">the TV</p>
+    <a class="btn" id="castBtn" href="#">Open the phone’s Cast settings</a>
+    <p class="status" id="castStatus" role="status" aria-live="polite" hidden></p>
+    <p style="margin:16px 0 4px"><b>If the button does nothing</b> (some phones block it):</p>
+    <ol>
+      <li>Swipe down from the top of the screen, twice, to open the <b>Quick Settings</b>.</li>
+      <li>Tap <b>Cast</b>, <b>Screen cast</b>, <b>Smart View</b> or <b>Screen mirroring</b> (Samsung). Swipe left if you do not see it.</li>
+      <li>Tap <span class="tv castNameText">the TV</span>, then <b>Start now</b>.</li>
+    </ol>
+    <p lang="hi" class="hi">बिना ऐप: फ़ोन की Quick Settings में Cast या Smart View दबाएँ और ऊपर लिखा टीवी का नाम चुनें।</p>
+    <p><small>The phone and the TV must be on the same Wi-Fi. To stop, tap Cast again and choose Disconnect.</small></p>
+  </section>
+
+  <section class="card" id="noAppIos" hidden>
+    <p class="eyebrow">No app needed</p>
+    <h1>iPhone: Screen Mirroring</h1>
+    <p>This works only if the TV supports AirPlay. Most Android TVs do not; then share from a laptop or an Android phone.</p>
+    <ol>
+      <li>Swipe down from the top-right corner of the screen to open the <b>Control Centre</b>.</li>
+      <li>Tap <b>Screen Mirroring</b>.</li>
+      <li>Choose <span class="tv castNameText">the TV</span> from the list. If it is not there, the TV does not support AirPlay.</li>
+    </ol>
+    <p><small>The iPhone and the TV must be on the same Wi-Fi.</small></p>
+  </section>
+
+  <section class="card" id="noCast" hidden>
+    <h1>This TV needs the Office TV app</h1>
+    <p id="noCastText">This TV has no built-in Cast, so this phone can share its screen only with the Office TV app.</p>
+  </section>
+
   <section class="card" id="open" hidden>
     <h1>Opening Office TV…</h1>
     <p>Show this phone's screen on <span class="tv tvName">the TV</span>. If Android asks, choose Office TV, then tap <b>Start now</b>.</p>
-    <a class="btn" id="openBtn" href="#">Open Office TV</a>
+    <a class="btn" id="openBtn" href="#">Open in the Office TV app</a>
     <p id="noWeb" hidden style="margin:12px 0 0"><small>This phone's browser cannot share its screen by itself, so the Office TV app is needed once.</small></p>
   </section>
 
@@ -107,8 +145,8 @@ a { color: var(--accent); }
   </section>
 
   <section class="card" id="ios" hidden>
-    <h1>Android phones only</h1>
-    <p>Sharing a phone screen to Office TV works with Android phones. iPhone and iPad are not supported.</p>
+    <h1>No Office TV app for iPhone</h1>
+    <p>The Office TV app is for Android phones only.</p>
     <p>To share a laptop screen instead, open the Office TV website on the laptop and enter the TV code.</p>
     <a class="btn secondary" href="./">Share a laptop screen</a>
   </section>
@@ -121,6 +159,6 @@ a { color: var(--accent); }
 
   <p id="bad" hidden><small>This QR code is incomplete. Scan the code on the TV again.</small></p>
 </main>
-<script type="module" src="phone.js?v=4"></script>
+<script type="module" src="phone.js?v=7"></script>
 </body>
 </html>

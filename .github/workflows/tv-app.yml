@@ -27,26 +27,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build APKs
+      # Office TV 5.0: one APK for TVs and phones (no "lite" flavor any more).
+      - name: Build APK
         working-directory: tv-app
-        run: gradle --no-daemon assembleFullRelease assembleLiteRelease
+        run: gradle --no-daemon assembleRelease
 
       - name: Lint (new Android APIs used without a version check)
         working-directory: tv-app
         continue-on-error: true
-        run: gradle --no-daemon lintFullDebug
+        run: gradle --no-daemon lintDebug
 
-      - name: Collect APKs
+      # OfficeTV-lite.apk is the SAME file as OfficeTV.apk, uploaded under the old name only so that links to the
+      # 4.x lite download keep working (and those TVs update to the one APK). Do not build anything different for it.
+      - name: Collect APK
         run: |
-          cp tv-app/app/build/outputs/apk/full/release/app-full-release.apk OfficeTV.apk
-          cp tv-app/app/build/outputs/apk/lite/release/app-lite-release.apk OfficeTV-lite.apk
+          cp tv-app/app/build/outputs/apk/release/app-release.apk OfficeTV.apk
+          cp OfficeTV.apk OfficeTV-lite.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: OfficeTV-apk
-          path: |
-            OfficeTV.apk
-            OfficeTV-lite.apk
+          path: OfficeTV.apk
 
       # Fixed public link: .../releases/download/tv-app-latest/OfficeTV.apk
       - name: Publish download link
@@ -59,4 +60,4 @@ jobs:
           gh release create tv-app-latest OfficeTV.apk OfficeTV-lite.apk \
             --target "${{ github.sha }}" \
             --title "Office TV app (latest)" \
-            --notes "Install OfficeTV.apk on the TV (receiver) and on Android phones (to share the phone screen). OfficeTV-lite.apk is for TVs that block the Accessibility service. Steps: tv-app/README.md"
+            --notes "Install OfficeTV.apk on the TV (receiver) and on Android phones (to share the phone screen, and on admin phones for the earthquake SOS). One APK for every TV: where Android blocks the Accessibility service, use Display over other apps. OfficeTV-lite.apk is the same file under its old name, so old links keep working. Steps: tv-app/README.md"

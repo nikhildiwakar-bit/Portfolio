@@ -68,6 +68,11 @@ public final class E2EHarness {
                     line("READY", new JSONObject().put("topic", holder[0].topic()).put("relay", holder[0].relayUrl()));
                 }
             }
+
+            @Override
+            public void onConflict(String why) {
+                line("CONFLICT", new JSONObject().put("why", why));
+            }
         }, sf);
         holder[0] = c;
         Runtime.getRuntime().addShutdownHook(new Thread(c::stop));

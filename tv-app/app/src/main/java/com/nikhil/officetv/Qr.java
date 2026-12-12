@@ -31,11 +31,28 @@ final class Qr {
                 + "&c=" + code;
     }
 
+    /**
+     * Office TV 5.2: the same plus cast=1|0 (the TV has a built-in Google Cast receiver) and, with cast=1,
+     * castName= the TV's name in the phone's Cast list (at most 40 characters), so the phone page can say
+     * "Quick Settings, Cast, tap <castName>" without any app. Older phone pages and apps ignore both.
+     */
+    static String phoneLink(String ip, int port, byte[] secret, String name, String code, boolean cast, String castName) {
+        String link = phoneLink(ip, port, secret, name, code) + "&cast=" + (cast ? "1" : "0");
+        String cn = BuiltInCast.clean(castName);
+        if (cast && !cn.isEmpty()) link += "&castName=" + com.nikhil.officetv.mirror.MirrorProtocol.encode(cn);
+        return link;
+    }
+
     /** Black-on-white QR code, one pixel per module plus a 2-module quiet zone (scale it without filtering). */
     static Bitmap bitmap(String text) {
+        return bitmap(text, ErrorCorrectionLevel.M);
+    }
+
+    /** The same with another error correction level (L: the most text, for the Problem report's QR code). */
+    static Bitmap bitmap(String text, ErrorCorrectionLevel ecc) {
         try {
             Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
-            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ecc);
             hints.put(EncodeHintType.MARGIN, 2);
             hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
             BitMatrix m = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints);

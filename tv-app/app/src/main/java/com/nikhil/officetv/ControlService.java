@@ -16,7 +16,7 @@ import android.os.SystemClock;
 
 /**
  * Keeps Office TV ready for screen sharing in the background: a foreground service that holds the relay
- * connection, a Wi-Fi lock (so the connection survives Wi-Fi power saving) and, if "Keep screen on" is
+ * connection, the earthquake SOS subscription (Office TV 5.0, SosManager), a Wi-Fi lock (so the connection survives Wi-Fi power saving) and, if "Keep screen on" is
  * enabled, a screen wake lock.
  */
 public class ControlService extends Service {
@@ -69,28 +69,22 @@ public class ControlService extends Service {
         applyKeepAwake();
         RelayManager.start(this);
         PhoneServer.start(this);
+        SosManager.start(this);
         DebugHooks.start(this);
         ServiceJob.schedule(this);
         watchScreenOn();
     }
 
-    /** The TV woke from standby: Office TV comes to the front (HomeScreen.tvStarted). Boot is BootReceiver. */
+    /**
+     * The TV woke from standby or left the screensaver: Office TV comes to the front (AutoOpen; boot is BootReceiver)
+     * and the code is checked again for another TV (RelayManager.screenOn, from the same receiver).
+     * RemoteA11yService registers the same receiver, so it also works while this service is not running.
+     */
     private android.content.BroadcastReceiver screenOn;
 
     private void watchScreenOn() {
         if (screenOn != null || Device.isPhone(this)) return;
-        screenOn = new android.content.BroadcastReceiver() {
-            @Override
-            public void onReceive(Context c, Intent i) {
-                HomeScreen.tvStarted(c, "screen on");
-            }
-        };
-        try {
-            registerReceiver(screenOn, new android.content.IntentFilter(Intent.ACTION_SCREEN_ON));
-        } catch (RuntimeException e) {
-            screenOn = null;
-            CrashLog.note(this, "Screen-on watch: " + e);
-        }
+        screenOn = AutoOpen.watch(this);
     }
 
     @Override
@@ -98,6 +92,7 @@ public class ControlService extends Service {
         goForeground();
         RelayManager.start(this);
         PhoneServer.start(this);
+        SosManager.start(this);
         DebugHooks.start(this);
         return START_STICKY;
     }
@@ -143,8 +138,12 @@ public class ControlService extends Service {
             if (on && (screenLock == null || !screenLock.isHeld())) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 if (pm == null) return;
-                screenLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
-                        | PowerManager.ACQUIRE_CAUSES_WAKEUP, "officetv:awake");
+                // ACQUIRE_CAUSES_WAKEUP only while the screen is on: a service (re)start in standby (power back
+                // at night, START_STICKY, the watchdog) must never switch the TV on. The lock still keeps the
+                // screen on from the next wake-up.
+                int flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK;
+                if (pm.isInteractive()) flags |= PowerManager.ACQUIRE_CAUSES_WAKEUP;
+                screenLock = pm.newWakeLock(flags, "officetv:awake");
                 screenLock.setReferenceCounted(false);
                 screenLock.acquire();
             } else if (!on && screenLock != null && screenLock.isHeld()) {
@@ -157,15 +156,11 @@ public class ControlService extends Service {
 
     @Override
     public void onDestroy() {
-        if (screenOn != null) {
-            try {
-                unregisterReceiver(screenOn);
-            } catch (RuntimeException ignored) {
-            }
-            screenOn = null;
-        }
+        AutoOpen.unwatch(this, screenOn);
+        screenOn = null;
         RelayManager.stop();
         PhoneServer.stop();
+        SosManager.stop();
         DebugHooks.stop();
         synchronized (this) {
             try {

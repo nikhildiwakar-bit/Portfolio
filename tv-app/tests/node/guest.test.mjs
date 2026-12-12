@@ -14,10 +14,13 @@ class FakeDC extends EventTarget {
     _open() { this.readyState = 'open'; this.dispatchEvent(new Event('open')); }
 }
 
-/** A receiver already connected to a laptop at `address` (as the selected candidate pair reports it). */
-function connected({ address, approve, approveMs, video } = {}) {
+/**
+ * A receiver already connected to a laptop at `address` (as the selected candidate pair reports it). holdMs: the
+ * 4.9 hold after connecting (0 here; conflict.test.mjs and the test below cover it).
+ */
+function connected({ address, approve, approveMs, video, holdMs = 0 } = {}) {
     const rx = new CastReceiver({ code: '4711', relay: 'https://ntfy.example', session: 'sess-1', ip: '192.168.1.40',
-        statsMs: 0, window: {}, approve, approveMs, video });
+        statsMs: 0, window: {}, approve, approveMs, video, holdMs });
     const relaySent = [];
     rx.channel = { send: async (c, d) => { relaySent.push(c + ':' + d); }, close() {}, probe() {} };
     rx.state = 'connecting';
@@ -64,10 +67,46 @@ test('same network: no question, shown at once; direct video offered only after 
     rx.end('stopped');
 });
 
+test('same network, Office TV 4.9: the picture (and direct video) waits holdMs after connecting, in case another TV answers', async () => {
+    const { rx, dc, shown } = connected({ address: '192.168.1.77', video: fakeVideo(), holdMs: 300 });
+    const prepared = [];
+    rx.onprepare = s => prepared.push(s);
+    dc._open();
+    rx._onConn();
+    await sleep(150);
+    assert.deepEqual(shown, [], 'held');
+    assert.deepEqual(prepared, ['stream'], 'the page may attach it hidden and muted meanwhile (no frame of a still screen lost)');
+    assert.deepEqual(controls(dc), [], 'no direct-video hello while held');
+    rx._onConn(); // a second connection event while held: one check only
+    await sleep(300);
+    assert.deepEqual(shown, ['stream']);
+    assert.equal(controls(dc).filter(c => c.type === 'native').length, 1);
+    rx.end('stopped');
+});
+
+test('another TV answers while the picture is held: "conflict", nothing shown, the laptop told why', async () => {
+    let told = 0;
+    const { rx, dc, relaySent, shown } = connected({ address: '192.168.1.77', video: fakeVideo(), holdMs: 300 });
+    rx.onconflict = () => { told++; };
+    dc._open();
+    rx._onConn();
+    await sleep(100);
+    rx._foreign('answer');
+    await sleep(350);
+    assert.deepEqual(shown, []);
+    assert.equal(rx.state, 'ended');
+    assert.equal(told, 1);
+    assert.deepEqual(controls(dc).filter(c => c.type === 'native'), [], 'no direct video offered');
+    assert.ok(dc.sent.some(m => { const c = readControl(m); return c && c.type === 'tvbye' && c.reason === 'conflict'; }));
+    assert.ok(relaySent.includes('bye:conflict'));
+});
+
 test('guest allowed: the laptop is told to wait (with the number), nothing shown until OK, then allowed', async () => {
     let resolveOk;
     let pin = '';
-    const { rx, dc, shown } = connected({ address: '203.0.113.5', video: fakeVideo(), approve: p => { pin = p; return new Promise(r => { resolveOk = r; }); } });
+    const { rx, dc, shown } = connected({ address: '203.0.113.5', video: fakeVideo(), holdMs: 300, approve: p => { pin = p; return new Promise(r => { resolveOk = r; }); } });
+    let prepared = 0;
+    rx.onprepare = () => { prepared++; };
     rx._onConn();
     await sleep(30);
     assert.equal(rx.guest, true);
@@ -81,9 +120,11 @@ test('guest allowed: the laptop is told to wait (with the number), nothing shown
     rx.video.start = () => { started++; return true; };
     dc.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify({ type: 'video', v: 1, state: 'start', codec: 'avc', width: 1920, height: 1080 }) }));
     assert.equal(started, 0, 'no direct video before the OK');
+    assert.equal(prepared, 0, 'not even attached hidden before the OK');
     resolveOk(true);
-    await sleep(10);
+    await sleep(350); // an OK within holdMs of connecting still waits for the rest of it
     assert.deepEqual(shown, ['stream']);
+    assert.equal(prepared, 1);
     const c = controls(dc);
     assert.deepEqual(c[1], { type: 'guest', state: 'allowed' });
     assert.equal(c[2].type, 'native', 'direct video offered after the OK');

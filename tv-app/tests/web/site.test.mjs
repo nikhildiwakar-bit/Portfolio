@@ -6,6 +6,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+const join_ = join;
 import {
     CODE_A, CODE_B, CODE_OLD, HINGLISH, NTFY_ONLY, RECORD_DISPLAY, REPO, SHOTS, acquire, assertLayout, oldSavedTvs, open, pageText,
     release, reset, sleep, text, timeouts, until,
@@ -34,7 +35,7 @@ test('home: one clean card; bad codes are explained without opening the picker o
     }));
     assert.deepEqual(field, { inputmode: 'numeric', autocomplete: 'off', placeholder: '4-digit code', focused: true, value: '' });
     assert.equal(await text(page, '#shareBtn'), 'Share screen');
-    assert.equal(await text(page, '#codeNote'), 'The code is on the TV. It changes every time Office TV opens.');
+    assert.equal(await text(page, '#codeNote'), 'The code is on the TV. It changes after each meeting.');
     // No saved-TV list any more: nothing to pick, forget or add, and the old list is deleted.
     assert.equal(await page.$$eval('.tv, #tvName, #forgetBtn, #addBtn, #setupCard, #soundToggle', l => l.length), 0);
     assert.deepEqual(await storedKeys(page), [], 'the saved-TV list of older versions is removed');
@@ -46,12 +47,12 @@ test('home: one clean card; bad codes are explained without opening the picker o
 
     await page.fill('#code', '48');
     await page.press('#code', 'Enter');
-    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits. This one has 2.');
+    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has 2.');
     await page.fill('#code', '48213');
     await page.press('#code', 'Enter');
-    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits. This one has 5.');
+    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has 5.');
     await page.fill('#code', '48213456789');
-    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits. This one has 11.', 'explained while typing');
+    assert.equal(await text(page, '#codeErr'), 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has 11.', 'explained while typing');
     await page.fill('#code', '7K3M9-QX2TU');
     assert.match(await text(page, '#codeErr'), /never contain the letter U/, 'explained while typing');
     await page.fill('#code', '48#1');
@@ -173,6 +174,55 @@ test('works without localStorage', async () => {
     await page.done();
 });
 
+// Office TV 5.2: phones share without an app through the TV's built-in Google Cast (QR link cast=1&castName=...).
+test('phone page: the first option is the phone\'s built-in Cast with the TV\'s Cast name; the app is second', async () => {
+    const key = 'A'.repeat(43);
+    const app = '#h=192.168.1.20&p=47300&k=' + key + '&n=Board%20Room&c=4821';
+    // Like Chrome on Android and Safari on iPhone: no screen capture from a web page.
+    const noCapture = () => { if (navigator.mediaDevices) navigator.mediaDevices.getDisplayMedia = undefined; };
+    let page = await open({ viewport: { width: 390, height: 844 }, mobile: true, init: [noCapture] });
+    await page.goto(E.web.url + '/tv/phone.html' + app + '&cast=1&castName=BRAVIA%204K%20VH2');
+    assert.ok(await page.isVisible('#noApp'), 'share without an app ' + JSON.stringify(await page.evaluate(() => window.__otvPhoneView)));
+    assert.equal(await text(page, '#noApp h1'), 'Share without an app');
+    assert.equal(await text(page, '#castName'), 'BRAVIA 4K VH2', 'the TV\'s Cast name, big');
+    assert.equal(await page.getAttribute('#castBtn', 'href'), 'intent:#Intent;action=android.settings.CAST_SETTINGS;end');
+    assert.match(await text(page, '#noApp ol'), /Quick Settings[\s\S]*Cast[\s\S]*Screen cast[\s\S]*Smart View[\s\S]*Screen mirroring \(Samsung\)[\s\S]*BRAVIA 4K VH2/);
+    assert.equal(await page.$$eval('#noApp [lang="hi"]', l => l.length), 1, 'one Hindi line');
+    assert.ok(await page.isVisible('#open'), 'second: the Office TV app');
+    assert.equal(await text(page, '#open h1'), 'Or use the Office TV app');
+    assert.match(await page.getAttribute('#openBtn', 'href'), /^intent:\/\/connect\?h=192\.168\.1\.20&p=47300&k=A{43}&n=Board%20Room#Intent;scheme=officetvphone;package=com\.nikhil\.officetv;S\.browser_fallback_url=[^;]*install%3D1%23n%3DBoard%2520Room%26cast%3D1%26castName%3DBRAVIA%25204K%2520VH2;end$/);
+    assert.ok(await page.isVisible('#install'));
+    const order = await page.$$eval('section.card:not([hidden])', l => l.map(e => e.id));
+    assert.deepEqual(order, ['noApp', 'open', 'install'], 'no-app option first');
+    assert.equal(await page.evaluate(() => location.hash), '', 'TV details removed from the address bar');
+    await sleep(400);
+    assert.match(page.url(), /\/tv\/phone\.html$/, 'the app is not opened by itself');
+    // This browser cannot open Android's Cast settings: after 1.5 s the page points to the manual steps.
+    await page.click('#castBtn');
+    await until(async () => /did not open its Cast settings/.test(await text(page, '#castStatus')), 5000, 'fallback to the steps');
+    assert.match(page.url(), /\/tv\/phone\.html$/);
+    await assertLayout(page, 'phone page cast 390');
+    await page.screenshot({ path: join(SHOTS, 'phone-cast-390.png'), fullPage: true });
+    await page.done([/intent:|scheme/i]);
+
+    // A TV without built-in Cast: say the app is needed (no TV address here, so nothing opens by itself).
+    page = await open({ viewport: { width: 360, height: 800 }, mobile: true, init: [noCapture] });
+    await page.goto(E.web.url + '/tv/phone.html?install=1#n=Lab&cast=0');
+    assert.ok(await page.isVisible('#noCast'));
+    assert.equal(await text(page, '#noCast h1'), 'This TV needs the Office TV app');
+    assert.ok(await page.isHidden('#noApp') && await page.isHidden('#castAlt') && await page.isVisible('#install'));
+    await page.done();
+
+    // iPhone: Screen Mirroring (AirPlay) steps, only on TVs that support AirPlay; the app is Android only.
+    const iphone = () => Object.defineProperty(navigator, 'userAgent', {
+        get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
+    page = await open({ viewport: { width: 390, height: 844 }, mobile: true, init: [noCapture, iphone] });
+    await page.goto(E.web.url + '/tv/phone.html' + app + '&cast=1&castName=Board%20Room');
+    assert.ok(await page.isVisible('#noAppIos') && await page.isVisible('#ios') && await page.isHidden('#noApp'));
+    assert.match(await text(page, '#noAppIos'), /Screen Mirroring[\s\S]*only if the TV supports AirPlay[\s\S]*Board Room/);
+    await page.done();
+});
+
 test('page text is English only', async () => {
     const all = [];
     let page = await open({ init: [RECORD_DISPLAY, FAST] });
@@ -191,13 +241,20 @@ test('page text is English only', async () => {
     await page.goto(E.web.url + '/tv/phone.html');
     all.push(await pageText(page));
     await page.done();
-    const visible = all.join('\n');
+    const visible = all.join('\n').replace(/^.*[\u0900-\u097F].*$/gm, ''); // the phone page's one Hindi line
     assert.doesNotMatch(visible, HINGLISH);
     assert.doesNotMatch(visible, /[^\x00-\x7F…·“”‘’→–—]/, 'only English characters');
     // Every string literal in the scripts, including messages not shown in this test.
     for (const f of ['tv/app.js', 'tv/cast.js', 'tv/otv.js', 'tv/stats.js', 'tv/steady.js', 'tv/tick.js', 'tv/receive.js', 'tv/receive.html',
-        'tv/index.html', 'tv/phone.js', 'tv/phone.html']) {
-        const src = readFileSync(join(REPO, f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+        'tv/index.html', 'tv/phone.js', 'tv/phone-options.js', 'tv/phone.html']) {
+        let src = readFileSync(join(REPO, f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+        if (f === 'tv/phone.html') {
+            // Office TV 5.2: the phone page has exactly one Hindi line, marked lang="hi" (the owner asked for it).
+            const hi = src.match(/<p lang="hi"[^>]*>[^<]*<\/p>/g) || [];
+            assert.equal(hi.length, 1, 'phone.html has one Hindi line');
+            assert.match(hi[0], /[\u0900-\u097F]/, 'the Hindi line is in Devanagari');
+            src = src.replace(hi[0], '');
+        }
         const strings = (src.match(/'(?:[^'\\\n]|\\.)*'|>[^<>{}]+</g) || []).join('\n');
         assert.doesNotMatch(strings, HINGLISH, f + ' is English');
         assert.doesNotMatch(strings, /[^\x00-\x7F…·“”‘’→–—]/, f + ' has only English characters');
@@ -269,4 +326,107 @@ test('layout: 1920 dark, 1440 light, 1366 dark (connecting), 390 and 360; no ove
     await assertLayout(page, '360 dark no answer');
     await page.screenshot({ path: join(SHOTS, 'no-answer-360-dark.png'), fullPage: true });
     await page.done();
+});
+
+// ---------- Office TV 4.9+ "Many laptops": personal codes and the waiting panel ----------
+
+/** Records notifications (allowed) instead of showing them. */
+const RECORD_NOTES = () => {
+    window.__notes = [];
+    function N(title, opts) { window.__notes.push({ title, body: opts && opts.body }); this.close = () => {}; }
+    N.permission = 'granted';
+    N.requestPermission = () => Promise.resolve('granted');
+    window.Notification = N;
+};
+
+/** tvA in line mode with someone presenting (an older website on the TV code), pushes over the page's transport. */
+function lineTv() {
+    const tv = E.tvA;
+    tv.enableLine({ mode: 'line' });
+    tv.pushVia = E.broker ? 'mqtt' : 'ntfy';
+    tv.line.walkIn = 'olderwebsite0001';
+    return tv;
+}
+
+test('line mode: a 6-digit personal code (4821-17) waits in line, names itself, and shares at once on its turn', { timeout: 90000 }, async () => {
+    const tv = lineTv();
+    const page = await open({ init: [RECORD_DISPLAY, RECORD_NOTES, timeouts({ waitMqttMs: 1500 })] });
+    await page.goto(E.web.url + '/tv/');
+    const code = tv.personalCodes[1];
+    await page.fill('#code', '');
+    await page.type('#code', code);
+    assert.equal(await page.inputValue('#code'), code.slice(0, 4) + '-' + code.slice(4), 'shown as 4821-17');
+    assert.ok(await page.isHidden('#codeErr'), 'a 6-digit code is accepted');
+    await page.click('#shareBtn');
+    assert.equal(await gdmCalls(page), 1, 'the join click picks the screen (user gesture)');
+    await page.waitForSelector('#queuePanel', { state: 'visible', timeout: 15000 });
+    assert.equal(await text(page, '#queueTitle'), 'You are number 2 in line for Conference Room');
+    assert.equal(await text(page, '#queueCode'), 'Your personal code: ' + code.slice(0, 4) + '-' + code.slice(4));
+    assert.equal(await text(page, '#queueChip'), 'In line');
+    assert.ok(await page.isHidden('#shareNowBtn'));
+    const join = tv.received('queue')[0];
+    assert.equal(join.args.action, 'join');
+    assert.equal(join.viaCode, code, 'sealed with the personal code\'s key');
+    assert.equal(tv.received('cast').length, 0, 'no share (no WebRTC) while waiting');
+    await assertLayout(page, 'waiting in line');
+    await page.screenshot({ path: join_(SHOTS, 'line-waiting-1366.png') });
+    // The optional name.
+    await page.fill('#lineName', 'Ravi');
+    await page.press('#lineName', 'Enter');
+    await until(() => tv.line.entries[0] && tv.line.entries[0].name === 'Ravi', 8000, 'the TV got the name');
+    // A position push (someone moved the line on the TV).
+    await tv.push(tv.line.entries[0], { q: 'pos', pos: 3, of: 4 });
+    await until(async () => await text(page, '#queueTitle') === 'You are number 3 in line for Conference Room', 8000, 'position updated');
+    // Its turn: the screen picked at the join is shared at once, with the ticket.
+    tv.line.walkIn = '';
+    tv.advance();
+    await until(() => tv.received('cast').length === 1, 10000, 'cast start');
+    const cast = tv.received('cast')[0];
+    assert.equal(cast.args.ticket, join.args.ticket, 'cast start carries the ticket');
+    assert.equal(cast.viaCode, code);
+    assert.equal(await gdmCalls(page), 1, 'no second picker');
+    await page.waitForSelector('#livePanel', { state: 'visible', timeout: 10000 });
+    await page.click('#stopBtn');
+    await page.waitForSelector('#homeCard', { state: 'visible' });
+    assert.equal(await page.inputValue('#code'), '4821', 'a personal code is used once: Share again joins with the TV code');
+    await page.done();
+});
+
+test('line mode: the capture ended while waiting: "Your turn - Share now" with an alert; Leave line', { timeout: 90000 }, async () => {
+    const tv = lineTv();
+    const page = await open({ init: [RECORD_DISPLAY, RECORD_NOTES, timeouts({ waitMqttMs: 1500 })] });
+    await page.goto(E.web.url + '/tv/');
+    await page.fill('#code', '4821');
+    await page.click('#shareBtn');
+    await page.waitForSelector('#queuePanel', { state: 'visible', timeout: 15000 });
+    assert.match(await text(page, '#queueCode'), /^Your personal code: 4821-\d\d$/, 'the TV code gave a personal code');
+    await page.evaluate(() => window.__gdm.stream.getTracks().forEach(t => t.stop())); // "Stop sharing" in the browser bar
+    tv.line.walkIn = '';
+    tv.advance();
+    await page.waitForSelector('#shareNowBtn', { state: 'visible', timeout: 10000 });
+    assert.equal(await text(page, '#queueTitle'), 'Your turn - Share now');
+    assert.equal(await text(page, '#queueChip'), 'Your turn');
+    assert.ok((await page.evaluate(() => window.__notes)).some(n => n.title === 'Your turn - Share now'), 'a notification');
+    assert.equal(tv.received('cast').length, 0);
+    await page.click('#shareNowBtn');
+    await until(() => tv.received('cast').length === 1, 10000, 'cast start after Share now');
+    assert.equal(await gdmCalls(page), 2, 'Share now picks the screen again');
+    await page.click('#stopBtn');
+    await page.waitForSelector('#homeCard', { state: 'visible' });
+    await page.done();
+
+    // Leave line.
+    tv.enableLine({ mode: 'line' });
+    tv.line.walkIn = 'olderwebsite0002';
+    const p2 = await open({ init: [RECORD_DISPLAY, timeouts({ waitMqttMs: 1500 })] });
+    await p2.goto(E.web.url + '/tv/');
+    await p2.fill('#code', '4821');
+    await p2.click('#shareBtn');
+    await p2.waitForSelector('#queuePanel', { state: 'visible', timeout: 15000 });
+    assert.equal(tv.line.entries.length, 1);
+    await p2.click('#leaveBtn');
+    await p2.waitForSelector('#homeCard', { state: 'visible' });
+    assert.equal(await text(p2, '#noticeTitle'), 'You left the line.');
+    await until(() => tv.line.entries.length === 0, 8000, 'the TV took it out of the line');
+    await p2.done();
 });

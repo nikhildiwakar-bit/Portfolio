@@ -1,7 +1,7 @@
 // The TV's camera in the laptop's video meetings (Google Meet, Zoom, Microsoft Teams in Chrome or Edge).
 //
 // While this page shares the screen, the TV can send its own camera back over the same connection
-// (cast.js: CastSender.setCamera, the 'camera' control). The "Office TV Camera" browser extension
+// (cast.js: CastSender.setCamera, the 'camera' control). The "Office TV Helper" browser extension (1.0: "Office TV Camera")
 // (camera-extension/) lists it as a camera called "Office TV camera" in meeting tabs. When a meeting picks it,
 // the extension asks this page for the picture, and this page passes it on over a WebRTC link inside this
 // computer (no network, no server). The messages with the extension use window.postMessage:
@@ -10,7 +10,7 @@
 // The TV camera turns on only when somebody asks for it (the button here, or a meeting choosing it) and off
 // again when the last meeting lets it go, sharing stops or the tab closes.
 
-import { tuneCameraSender } from './cast.js?v=17';
+import { tuneCameraSender } from './cast.js?v=19';
 
 export const EXT_FLAG = 'otvCameraExt';       // <html data-otv-camera-ext="1">, set by the extension
 export const MAX_USERS = 4;                   // meeting tabs that may use the camera at once
@@ -58,7 +58,7 @@ export class CameraBridge {
         this._post({ type: 'hello' }); // an extension that loaded first answers with its own hello
     }
 
-    /** Whether the Office TV Camera extension is in this browser. */
+    /** Whether the Office TV Helper (camera) extension is in this browser. */
     get installed() {
         const doc = this._w.document;
         return this.extension || !!(doc && doc.documentElement && doc.documentElement.dataset[EXT_FLAG] === '1');

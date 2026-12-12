@@ -2,16 +2,28 @@
 // otv.js, screen sharing in cast.js. The ?v= queries keep app.js, cast.js and otv.js from mixing versions
 // in a browser cache; bump them together (and the one in index.html) whenever a file changes.
 //
-// One screen: type the code the TV shows (4 digits on Office TV 3.6+, which shows a new one every time it
-// opens; 10 letters and numbers on older TVs) and press Share screen. Nothing is saved: the code is typed
+// One screen: type the code the TV shows (4 digits on Office TV 3.6+; 4.9+ shows a new one after each meeting;
+// 10 letters and numbers on older TVs; 4.9+ in "Many laptops" mode also 6-digit personal codes like 4821-37) and press
+// Share screen. 4- and 6-digit codes join the TV's line first (line.js): a TV in line mode lets this laptop wait for its
+// turn (the screen picked with the click is kept and shared at once when the turn comes); older TVs answer "not
+// available" and the share starts as before. Nothing is saved: the code is typed
 // each time. Nothing talks to the relay until Share screen is pressed, and the relay connection is closed
 // again when sharing ends.
-import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, normalizeCode, normalizeRelay, parsePairFragment } from './otv.js?v=4';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=17';
-import { CameraBridge } from './tvcam.js?v=2';
+import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, isDigitCode, isSlotCode, normalizeCode, normalizeRelay, parsePairFragment, tvCodeOf } from './otv.js?v=5';
+import { LineClient, cleanPersonName, newTicket } from './line.js?v=2';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=19';
+import { CameraBridge } from './tvcam.js?v=3';
+import { askWho, chromePresenter, cleanPresenter, helperInstalled } from './presenter.js?v=1';
 
 const $ = id => document.getElementById(id);
 const INFO_KEY = 'officetv.info';
+/**
+ * The name this laptop gives itself on the TV (only saved once someone types one): the "Your name on the TV" field
+ * (5.1) and the line's name field. Not used when Chrome's account e-mail is known (presenter.js).
+ */
+const NAME_KEY = 'officetv.name';
+/** This tab's line ticket (sessionStorage: a reload keeps its place in the line). */
+const TICKET_KEY = 'officetv.ticket';
 /** Keys of the saved-TV list older versions kept; removed on load. */
 const OLD_KEYS = ['officetv.tvs', 'officetv.selected'];
 const INFO_MS = 2000;
@@ -49,7 +61,51 @@ const state = {
     unsupported: '',        // why this browser cannot share its screen
     view: '',
     infoOpen: false,        // "Connection info" details expanded (remembered)
+    // Office TV 5.1: who is signed in to Chrome (the Office TV Helper extension): '' if not known (yet).
+    whoEmail: '',
+    whoAsk: null,           // the pending askWho() promise, null once answered
+    whoAsked: false,        // the extension answered (or did not, in time) at least once
 };
+
+// ---------- who is sharing (Office TV 5.1): the TV shows "<Name> is sharing" ----------
+
+/** Asks the extension once who is signed in to Chrome (at most WHO_WAIT_MS; no extension: no wait at all). */
+function askChrome() {
+    if (state.whoEmail || state.whoAsk || !helperInstalled(window)) return state.whoAsk;
+    const p = askWho(window).then(r => {
+        if (state.whoAsk === p) state.whoAsk = null;
+        state.whoAsked = true;
+        if (r && r.email) state.whoEmail = r.email;
+        renderWho();
+        return r;
+    });
+    state.whoAsk = p;
+    return p;
+}
+
+/** What the TV shows: {name, email, source: 'chrome'} from Chrome's account, else the typed name, else null. */
+function presenter() {
+    if (state.whoEmail) return chromePresenter(state.whoEmail);
+    return cleanPresenter({ name: storage.get(NAME_KEY) || '', source: 'typed' });
+}
+
+/** The typed name (the "Your name on the TV" field or the line's name field), remembered on this laptop. */
+function saveTypedName(raw) {
+    const n = cleanPersonName(raw);
+    if (n) storage.set(NAME_KEY, n);
+    else storage.remove(NAME_KEY);
+    return n;
+}
+
+/** The home card: the name field without Chrome's account, or the line saying what the TV will show. */
+function renderWho() {
+    const chrome = state.whoEmail ? chromePresenter(state.whoEmail) : null;
+    $('nameField').hidden = !!chrome;
+    $('whoLine').hidden = !chrome;
+    if (chrome) $('whoText').textContent = chrome.name + ' · ' + chrome.email;
+    const typed = savedName();
+    if (!chrome && document.activeElement !== $('myName') && $('myName').value !== typed) $('myName').value = typed;
+}
 
 // ---------- code input ----------
 
@@ -73,8 +129,8 @@ function explainCode(raw) {
     const s = looseCode(raw);
     if (!s) return 'Type the code shown on the TV.';
     if (/^\d+$/.test(s)) {
-        if (s.length === 4 || s.length === 10) return '';
-        return 'The code on the TV has 4 digits. This one has ' + s.length + '.';
+        if (s.length === 4 || s.length === 6 || s.length === 10) return '';
+        return 'The code on the TV has 4 digits (a personal code 6, like 4821-37). This one has ' + s.length + '.';
     }
     // Letters: an older TV's code (10 letters and numbers, Office TV 3.5 and older).
     const bad = [];
@@ -96,6 +152,10 @@ function onCodeInput() {
     const raw = $('code').value;
     const s = looseCode(raw);
     $('code').classList.toggle('long', s.length > 4 || /[^0-9]/.test(s));
+    // A personal code shows as 4821-37 once complete.
+    if (/^\d{6}$/.test(s) && raw !== displayCode(s) && document.activeElement === $('code')) {
+        $('code').value = displayCode(s);
+    }
     // Explain only clear mistakes while typing (a wrong character, too many digits); the rest on submit.
     const problem = explainCode(raw);
     const now = problem && (/letter U|^Remove/.test(problem) || (/^\d+$/.test(s) && s.length > 10));
@@ -162,7 +222,7 @@ function stopStream(stream) {
 
 /** The TV's name from its answer (the status object), or "the TV". */
 function tvName(s) {
-    const d = s && s.sender && s.sender.tvData;
+    const d = (s && s.sender && s.sender.tvData) || (s && s.tvStatus);
     return (d && typeof d.name === 'string' && cleanName(d.name)) || 'the TV';
 }
 
@@ -192,6 +252,137 @@ function share(code, relay, picked) {
         }
         s.stream = stream;
         s.clickedAt = Date.now(); // the connecting clock starts once something was picked
+        // 4- and 6-digit codes: join the TV's line first (Office TV 4.9+); older TVs (10-symbol codes) share at once.
+        if (isDigitCode(code)) joinLine(s);
+        else startSender(s, '');
+    }, err => {
+        if (state.session !== s) return;
+        endSession(s, captureProblem(err));
+    });
+}
+
+// ---------- the TV's line (Office TV 4.9+ "Many laptops"): wait for the turn, then share at once ----------
+
+const REMOVED_TEXT = {
+    skipped: ['You missed your turn.', 'You were called twice and did not share in time. Join the line again with the code on the TV.'],
+    removed: ['You were removed from the line.', 'Someone at the TV removed this laptop from the line.'],
+    'new-meeting': ['The TV started a new meeting.', 'The line was cleared and the TV has new codes. Type the code shown on the TV to join again.'],
+    expired: ['Your place in the line expired.', 'This laptop was away for too long. Join the line again with the code on the TV.'],
+};
+
+function ticketForTab() {
+    let t = '';
+    try { t = sessionStorage.getItem(TICKET_KEY) || ''; } catch (e) { /* storage blocked */ }
+    if (!/^[a-z0-9]{16}$/.test(t)) {
+        t = newTicket();
+        try { sessionStorage.setItem(TICKET_KEY, t); } catch (e) { /* memory only */ }
+    }
+    return t;
+}
+
+function savedName() {
+    return cleanPersonName(storage.get(NAME_KEY) || '');
+}
+
+function joinLine(s) {
+    s.phase = 'joining';
+    render();
+    const who = presenter();
+    const lc = new LineClient({
+        link: s.link, ticket: ticketForTab(), name: who ? who.name : '',
+        joinTimeoutMs: TEST.joinTimeoutMs, beatMs: TEST.beatMs, waitMqttMs: TEST.waitMqttMs,
+        onchange: () => { if (state.session === s) render(); },
+        onturn: () => onTurn(s),
+        onremoved: why => onRemoved(s, why),
+    });
+    s.line = lc;
+    lc.join().then(r => {
+        if (state.session !== s) { lc.leave(); return; }
+        s.link = r.link;
+        if (lc.status) s.tvStatus = lc.status;
+        if (r.mode === 'old') { lc.close(); s.line = null; startSender(s, ''); return; }
+        if (r.state !== 'waiting') { startSender(s, lc.ticket); return; }
+        s.phase = 'queued';
+        render();
+        $('leaveBtn').focus();
+    }, err => {
+        if (state.session !== s) return;
+        endSession(s, err && err.code === 'tv' ? { title: err.message, text: '' } : castProblem(err && err.code, err, s));
+    });
+}
+
+/** True while the screen picked at the join can still be shared. */
+function captureLive(stream) {
+    return !!stream && stream.getTracks().some(t => t.readyState === 'live' && t.kind === 'video');
+}
+
+/** The TV calls this laptop: share the screen picked at the join at once; if that capture ended, "Your turn - Share now". */
+function onTurn(s) {
+    if (state.session !== s || (s.phase !== 'queued' && s.phase !== 'joining')) return;
+    if (captureLive(s.stream)) {
+        alertLaptop('It is your turn.', 'Your screen is now going to ' + tvName(s) + '.', { tag: 'officetv-turn', quiet: true });
+        startSender(s, s.line.ticket);
+        return;
+    }
+    s.phase = 'turn';
+    render();
+    $('shareNowBtn').focus();
+    alertLaptop('Your turn - Share now', 'It is your turn on ' + tvName(s) + '. Open the Office TV tab and click Share now.', { tag: 'officetv-turn', sticky: true });
+}
+
+function onRemoved(s, why) {
+    if (state.session !== s || (s.phase !== 'queued' && s.phase !== 'turn' && s.phase !== 'joining')) return;
+    const t = REMOVED_TEXT[why] || REMOVED_TEXT.removed;
+    alertLaptop(t[0], t[1], { tag: 'officetv-turn', sticky: true });
+    endSession(s, { title: t[0], text: t[1] }, 'bad');
+}
+
+/** "Share now" (the capture picked at the join ended while waiting): a new pick inside this click, then the share. */
+function shareNow() {
+    const s = state.session;
+    if (!s || s.phase !== 'turn') return;
+    const picked = captureScreen();
+    $('shareNowBtn').disabled = true;
+    picked.then(stream => {
+        $('shareNowBtn').disabled = false;
+        if (state.session !== s || s.phase !== 'turn') { stopStream(stream); return; }
+        stopStream(s.stream);
+        s.stream = stream;
+        startSender(s, s.line ? s.line.ticket : '');
+    }, () => { $('shareNowBtn').disabled = false; });
+}
+
+function leaveLine() {
+    const s = state.session;
+    if (!s || !s.line) return;
+    s.line.leave();
+    endSession(s, { title: 'You left the line.', text: '' }, 'info');
+}
+
+function renameInLine() {
+    const n = saveTypedName($('lineName').value);
+    renderWho();
+    const s = state.session;
+    if (s && s.line) s.line.rename(n);
+}
+
+/**
+ * Starts the share (ticket: this laptop's turn in the TV's line, '' for older TVs). Waits for the extension's answer
+ * about Chrome's account only while it is still pending (at most WHO_WAIT_MS after the page opened; usually long done
+ * by the time a screen is picked).
+ */
+function startSender(s, ticket) {
+    if (state.session !== s) return;
+    const pending = state.whoAsk;
+    if (pending) {
+        const go = () => startSender(s, ticket);
+        pending.then(go, go);
+        return;
+    }
+    const link = s.link;
+    if (s.line && ticket) s.line.presenting();
+    {
+        const stream = s.stream;
         const sender = new CastSender({
             link, onstate: (st, d) => onCastState(s, st, d),
             oncamera: cam => { if (state.session === s) { camBridge.update(cam); render(); } },
@@ -203,11 +394,12 @@ function share(code, relay, picked) {
         window.__otvCastSender = sender; // for tests
         s.phase = 'starting';
         render();
-        sender.start(stream);
-    }, err => {
-        if (state.session !== s) return;
-        endSession(s, captureProblem(err));
-    });
+        const opts = {};
+        if (ticket) opts.ticket = ticket;
+        const who = presenter();
+        if (who) opts.presenter = who; // Office TV 5.1: the TV shows "<name> is sharing"; older TVs ignore it
+        sender.start(stream, opts);
+    }
 }
 
 // ---------- keep the laptop's screen on while sharing ----------
@@ -255,6 +447,8 @@ const TV_STOP_TEXT = {
     replaced: ['Another laptop is sharing to this TV now.', 'Someone else started sharing to the same TV.'],
     disconnected: ['The TV lost the connection to this laptop.', 'The Wi-Fi between this laptop and the TV dropped for too long.'],
     timeout: ['The TV did not get this laptop in time.', 'Share again.'],
+    'turn-ended': ['Your turn on the TV ended.', 'Someone at the TV ended your turn, and the next laptop in the line is shown now.'],
+    conflict: ['Two TVs have the same code.', 'Nothing was shown, and the TV gets a new code now. Type the code shown on the TV, then share again.'],
 };
 const TV_STATE_TEXT = {
     'screen-off': ['The TV screen turned off.', 'The TV went to standby. Sharing goes on if it is switched back on within 10 minutes.'],
@@ -388,6 +582,14 @@ function retire(link) {
 
 function endSession(s, problem, kind = 'bad') {
     state.session = null;
+    if (s.line) {
+        s.line.close();
+        // A personal code is used once: "Share again" joins with the TV code (the TV gives a new personal code).
+        if (isSlotCode(s.code)) {
+            $('code').value = displayCode(tvCodeOf(s.code));
+            state.lastCode = tvCodeOf(s.code);
+        }
+    }
     camBridge.stop();
     letSleep();
     stopStream(s.stream);
@@ -406,6 +608,11 @@ function endSession(s, problem, kind = 'bad') {
 function stopSharing(reason) {
     const s = state.session;
     if (!s) return;
+    if (s.line && (s.phase === 'queued' || s.phase === 'turn' || s.phase === 'joining')) {
+        s.line.leave();
+        endSession(s, reason === 'page' ? null : { title: 'You left the line.', text: '' }, 'info');
+        return;
+    }
     if (s.sender) s.sender.stop(reason);
     else endSession(s, null);
 }
@@ -474,6 +681,7 @@ const hms = ms => {
 };
 
 const LIVE_TEXT = {
+    joining: ['Connecting', 'Connecting to {tv}…', 'Asking the TV for your turn.'],
     starting: ['Connecting', 'Connecting to {tv}…', 'Getting the connection ready.'],
     waiting: ['Connecting', 'Connecting to {tv}…', 'Opening the screen receiver on the TV.'],
     connecting: ['Connecting', 'Connecting to {tv}…', 'The TV is getting ready. This takes a moment.'],
@@ -620,6 +828,7 @@ function render() {
     const live = !!s && s.phase !== 'picking';
     let view;
     if (state.unsupported) view = 'unsupported';
+    else if (live && (s.phase === 'queued' || s.phase === 'turn')) view = 'queue';
     else if (live) view = 'live';
     else view = 'home';
     const changed = view !== state.view;
@@ -629,6 +838,8 @@ function render() {
     $('homeCard').hidden = view !== 'home';
     $('livePanel').hidden = view !== 'live';
     $('unsupportedCard').hidden = view !== 'unsupported';
+    $('queuePanel').hidden = view !== 'queue';
+    if (view === 'queue') renderQueue(s);
 
     if (view === 'home') {
         showNotice(state.notice);
@@ -663,7 +874,7 @@ function render() {
         renderCamera(s);
         document.title = (s.phase === 'sharing' ? 'Sharing to ' : s.phase === 'reconnecting' ? 'Reconnecting to '
             : s.phase === 'approval' ? 'Waiting for ' : 'Connecting to ') + name + ' · Office TV';
-    } else {
+    } else if (view !== 'queue') {
         if ($('preview').srcObject) { clearInterval($('preview')._otvGlimpse); $('preview').srcObject = null; }
         document.title = 'Office TV · Share your laptop screen';
     }
@@ -681,6 +892,25 @@ function render() {
     if (changed && view === 'live') $('stopBtn').focus();
 }
 
+/** The waiting panel: the place in the line, the personal code, Leave line, the optional name; or "Your turn - Share now". */
+function renderQueue(s) {
+    const lc = s.line;
+    const turn = s.phase === 'turn';
+    const name = tvName(s);
+    $('queueChip').textContent = turn ? 'Your turn' : 'In line';
+    $('queueChip').classList.toggle('on', turn);
+    $('queueTitle').textContent = turn ? 'Your turn - Share now' : 'You are number ' + (lc ? lc.pos : '?') + ' in line for ' + name;
+    const code = lc && lc.personal ? displayCode(lc.personal) : '';
+    $('queueText').textContent = turn
+        ? 'The screen you picked is no longer shared. Click Share now and pick it again.'
+        : 'Keep this tab open. Your screen appears on the TV by itself when it is your turn' + (lc && lc.of ? ' (' + lc.of + ' in the line).' : '.');
+    $('queueCode').textContent = code ? 'Your personal code: ' + code : '';
+    $('queueCode').hidden = !code;
+    $('shareNowBtn').hidden = !turn;
+    if (document.activeElement !== $('lineName') && $('lineName').value !== ((lc && lc.name) || '')) $('lineName').value = (lc && lc.name) || '';
+    document.title = (turn ? '(!) Your turn - ' : 'Number ' + (lc ? lc.pos : '?') + ' in line - ') + name + ' · Office TV';
+}
+
 // ---------- actions ----------
 
 function onSubmit(e) {
@@ -695,7 +925,9 @@ function onSubmit(e) {
         return;
     }
     askAlerts(); // inside the click, before the screen picker opens: the browser may ask once
+    if (!state.whoEmail) saveTypedName($('myName').value);
     share(target.code, target.relay);
+    askChrome(); // not answered at load (e.g. the extension came later): ask again, without holding up the picker
 }
 
 /** '#pair=<code>[&relay=<url>]' links: the code goes into the field (not saved); the fragment is cleared. */
@@ -720,6 +952,15 @@ function wire() {
     $('soundBtn').addEventListener('click', reshareWithSound);
     $('camBtn').addEventListener('click', () => camBridge.toggle());
     $('connToggle').addEventListener('click', toggleInfo);
+    $('leaveBtn').addEventListener('click', leaveLine);
+    $('shareNowBtn').addEventListener('click', shareNow);
+    $('lineName').addEventListener('change', renameInLine);
+    $('lineName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); renameInLine(); } });
+    $('myName').addEventListener('change', () => { saveTypedName($('myName').value); renderWho(); });
+    // The extension announces itself with a hello; ask it then (it may load after this page).
+    window.addEventListener('message', e => {
+        if (e.source === window && e.data && e.data.otvcam === 'ext' && e.data.type === 'hello' && !state.whoAsked) askChrome();
+    });
     // Closing or leaving the tab stops sharing (the TV hears it over the data channel).
     window.addEventListener('pagehide', () => stopSharing('page'));
     window.addEventListener('hashchange', () => {
@@ -754,6 +995,8 @@ function start() {
     state.infoOpen = storage.get(INFO_KEY) === '1';
     handleFragment();
     onCodeInput();
+    renderWho();
+    askChrome();
     render();
     if (!state.unsupported && !$('code').value) {
         try { $('code').focus({ preventScroll: true }); } catch (e) { /* ignore */ }

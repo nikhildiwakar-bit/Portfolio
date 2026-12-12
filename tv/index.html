@@ -78,6 +78,11 @@ body.unsupported .help { display: none; }
 .home .fine { margin: 2px 0 0; }
 .home .notice { margin: 0; }
 .home .field-err { text-align: center; }
+/* Office TV 5.1: the name the TV shows (no login: typed here, or from the Office TV Helper extension) */
+.name-field { display: grid; gap: 6px; margin-top: 2px; }
+.name-field input { height: 44px; }
+.name-field .opt { font-weight: 500; color: var(--muted); }
+.home .who { margin: 0; }
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px 20px; min-width: 0; }
 @media (min-width: 480px) { .card { padding: 30px 28px; } }
@@ -213,6 +218,12 @@ body.is-live .stage { display: grid; grid-template-columns: minmax(0, 1fr); alig
 .conn-hints li + li { margin-top: 3px; }
 .conn-note { margin: 12px 0 4px; font-size: .8rem; color: var(--faint); }
 
+/* waiting in the TV's line (Office TV 4.9+ "Many laptops") */
+.queue h2 { margin: 14px 0 8px; font-size: clamp(1.3rem, 1rem + 1.1vw, 1.7rem); line-height: 1.25; letter-spacing: -.02em; }
+.queue .live-text { margin: 0 0 8px; }
+.queue-code { margin: 0 0 18px; font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; font-weight: 650; color: var(--accent-ink); }
+.queue .field { display: grid; gap: 6px; margin: 0 0 18px; }
+.queue-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 /* unsupported */
 .card-ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 18px; background: var(--accent-soft); color: var(--accent-ink); }
 .card-ic .ic { width: 24px; height: 24px; }
@@ -270,10 +281,31 @@ footer .ic { width: 16px; height: 16px; }
           <button class="btn btn-primary btn-big" id="shareBtn" type="submit">
             <span class="spin" aria-hidden="true"></span><svg class="ic"><use href="#i-cast"/></svg><span id="shareLabel">Share screen</span>
           </button>
-          <p class="fine" id="codeNote">The code is on the TV. It changes every time Office TV opens.</p>
+          <p class="fine" id="codeNote">The code is on the TV. It changes after each meeting.</p>
+          <div class="name-field" id="nameField">
+            <label for="myName">Your name on the TV <span class="opt">(optional)</span></label>
+            <input id="myName" type="text" maxlength="40" autocomplete="name" placeholder="For example Ravi Kumar">
+          </div>
+          <p class="fine who" id="whoLine" hidden>The TV will show <strong id="whoText"></strong> (your Chrome account).</p>
         </form>
       </section>
 
+      <!-- Waiting in the TV's line (Office TV 4.9+ "Many laptops"): no connection to the TV until it is this laptop's turn -->
+      <section class="card queue" id="queuePanel" aria-labelledby="queueTitle" hidden>
+        <span class="chip" id="queueChip" aria-live="polite">In line</span>
+        <h2 id="queueTitle" tabindex="-1" aria-live="polite">You are in line</h2>
+        <p class="live-text" id="queueText"></p>
+        <p class="queue-code" id="queueCode" hidden></p>
+        <div class="field">
+          <label for="lineName">Your name on the TV (optional)</label>
+          <input id="lineName" type="text" maxlength="40" autocomplete="name" placeholder="For example Ravi">
+        </div>
+        <div class="queue-actions">
+          <button class="btn btn-primary" type="button" id="shareNowBtn" hidden><svg class="ic"><use href="#i-cast"/></svg><span>Share now</span></button>
+          <button class="btn" type="button" id="leaveBtn">Leave line</button>
+        </div>
+        <p class="fine">Keep this tab open. Your screen is kept ready, but nothing is sent to the TV until your turn.</p>
+      </section>
       <!-- Phones, tablets and browsers without screen sharing -->
       <section class="card" id="unsupportedCard" aria-labelledby="unsupTitle" hidden>
         <div class="card-ic"><svg class="ic"><use href="#i-laptop"/></svg></div>
@@ -302,7 +334,7 @@ footer .ic { width: 16px; height: 16px; }
             <video id="camPreview" class="cam-preview" muted autoplay playsinline disablepictureinpicture aria-label="The TV camera" hidden></video>
             <button class="btn btn-sound" type="button" id="camBtn"><svg class="ic"><use href="#i-camera"/></svg><span id="camBtnLabel">Turn on TV camera</span></button>
             <p class="cam-how" id="camHow" hidden>In the meeting, open the camera settings and choose <b>Office TV camera</b>. The TV camera turns on by itself.</p>
-            <p class="cam-how" id="camGet">To use it in a meeting, add the Office TV Camera extension to Chrome once (see “TV camera in a meeting” under Help).</p>
+            <p class="cam-how" id="camGet">To use it in a meeting, add the Office TV Helper extension to Chrome once (see “TV camera in a meeting” under Help).</p>
           </div>
           <p class="fine">Keep this tab open while you share. Closing it stops sharing.</p>
           <div class="conn" id="connInfo" hidden>
@@ -323,10 +355,12 @@ footer .ic { width: 16px; height: 16px; }
   <section class="help" id="help" aria-labelledby="helpTitle">
     <h2 id="helpTitle">Help</h2>
     <div class="help-grid">
-      <div><h3>No TV answered?</h3><p>Type the code the TV shows right now. It changes every time Office TV opens on the TV.</p></div>
+      <div><h3>No TV answered?</h3><p>Type the code the TV shows right now. It changes after each meeting on that TV.</p></div>
+      <div><h3>Many laptops in a line</h3><p>If the TV shows personal codes like 4821-37, type one of them. You wait for your turn, and your screen appears by itself when the person before you stops.</p></div>
       <div><h3>Same Wi-Fi</h3><p>Connect the laptop to the same Wi-Fi as the TV. The picture goes straight from the laptop to the TV.</p></div>
       <div><h3>Sound on the TV</h3><p>Share a Chrome tab with “Also share tab audio” on. The sound plays on the TV only, not on the laptop.</p></div>
-      <div id="camera"><h3>TV camera in a meeting</h3><p>If the TV has a camera, your Google Meet, Zoom or Teams call can use it while you share. Add the Office TV Camera extension to Chrome once: unzip it, open <b>chrome://extensions</b>, turn on Developer mode and choose <b>Load unpacked</b>. Then pick <b>Office TV camera</b> in the meeting’s camera settings.</p><p class="help-links"><a class="btn btn-sound" id="camZip" href="camera-extension.zip" download>Download the extension</a> <a class="btn btn-sound" id="camTest" href="camera-test.html" target="_blank" rel="noopener">Test the TV camera</a></p></div>
+      <div id="camera"><h3>TV camera in a meeting</h3><p>If the TV has a camera, your Google Meet, Zoom or Teams call can use it while you share. Add the Office TV Helper extension to Chrome once: unzip it, open <b>chrome://extensions</b>, turn on Developer mode and choose <b>Load unpacked</b> (on school Chromebooks IT installs it for everyone). Then pick <b>Office TV camera</b> in the meeting’s camera settings.</p><p class="help-links"><a class="btn btn-sound" id="camZip" href="camera-extension.zip" download>Download the extension</a> <a class="btn btn-sound" id="camTest" href="camera-test.html" target="_blank" rel="noopener">Test the TV camera</a></p></div>
+      <div><h3>Your name on the TV</h3><p>When you share, the TV shows who is sharing. With the Office TV Helper extension it shows the name and e-mail of the Google account signed in to Chrome. Without it, type your name in “Your name on the TV” (optional; this browser remembers it). There is no login.</p></div>
       <div><h3>First time on a Mac?</h3><p>macOS may ask you to allow Screen Recording for your browser in System Settings. Allow it, then reopen the browser.</p></div>
     </div>
   </section>
@@ -336,6 +370,6 @@ footer .ic { width: 16px; height: 16px; }
     <span>End-to-end encrypted. Your screen goes straight from this browser to the TV.</span>
   </footer>
 </div>
-<script type="module" src="app.js?v=21"></script>
+<script type="module" src="app.js?v=23"></script>
 </body>
 </html>

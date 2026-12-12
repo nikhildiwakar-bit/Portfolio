@@ -31,9 +31,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <pre>
  *   OTV_TEST port=8080 token=&lt;hex&gt; code=&lt;pairing code&gt;   (logged again whenever the code changes)
  *   GET  /api/status   (header X-Token)      status object + relay state + cast state
+ *   GET  /api/report                         the Problem report text and its QR code text (Office TV 4.9)
  *   POST /api/cmd      {"cmd":..,"args":{}}  runs a command exactly like one that came through the relay
+ *   POST /api/mode?line=1                    line mode on (1) or off (0) (Office TV 4.9+, "Many laptops")
  *   POST /api/tone?ms=8000                   plays a 440 Hz test tone (USAGE_MEDIA) for that long (ms=0 stops
  *                                            it), for the phone sound test (tv-app/ci/phone-smoke.sh)
+ *   POST /api/other-tv-apps                  does what the home screen's "Other TV apps" button does
+ *   POST /api/sos?key=<b64>&retained=0|1     Office TV 5.0: body = a signed SOS message, handled as if it came from
+ *                                            the SOS topic; key (optional) = a test public key (X.509, base64url) that
+ *                                            this debug build trusts from now on next to the school's key
  * </pre>
  */
 final class DebugHooks {
@@ -100,7 +106,7 @@ final class DebugHooks {
     }
 
     /**
-     * The TV code changed (why: start, opened, button, taken): logs "OTV_TEST code=&lt;code&gt; reason=&lt;why&gt;" and,
+     * The TV code changed (why: button, taken, after-meeting): logs "OTV_TEST code=&lt;code&gt; reason=&lt;why&gt;" and,
      * once the test API runs, the port line again with the new code, so the last "OTV_TEST port=" line always has
      * the current code (GET /api/status "code" has it too).
      */
@@ -170,9 +176,25 @@ final class DebugHooks {
             } else if (method.equals("GET") && route.equals("/api/status")) {
                 status = 200;
                 out = status();
+            } else if (method.equals("GET") && route.equals("/api/report")) {
+                status = 200;
+                out = report();
+            } else if (method.equals("POST") && route.equals("/api/mode")) {
+                status = 200;
+                QueueManager.setLineMode(app, queryInt(path, "line", 0) == 1);
+                out = Actions.result(true, QueueManager.lineMode(app) ? "Line mode on." : "Line mode off.");
             } else if (method.equals("POST") && route.equals("/api/tone")) {
                 status = 200;
                 out = tone(queryInt(path, "ms", 3000));
+            } else if (method.equals("POST") && route.equals("/api/other-tv-apps")) {
+                // The "Other TV apps" button's own code path, for when the button cannot be tapped (scrolled away).
+                status = 200;
+                final Context a = app;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> HomeScreen.leaveForTvApps(a));
+                out = Actions.result(true, "Opening the TV's own apps.");
+            } else if (method.equals("POST") && route.equals("/api/sos")) {
+                status = 200;
+                out = sos(path, new String(body, 0, got, "UTF-8"));
             } else if (method.equals("POST") && route.equals("/api/cmd")) {
                 status = 200;
                 JSONObject req = new JSONObject(new String(body, 0, got, "UTF-8"));
@@ -193,6 +215,45 @@ final class DebugHooks {
         }
     }
 
+    /** Debug builds only: a public key the smoke test made (its private half stays on the CI runner). */
+    private static volatile java.security.PublicKey sosTestKey;
+
+    static java.security.PublicKey sosTestKey() {
+        return sosTestKey;
+    }
+
+    /** POST /api/sos: registers the test key (if given), then hands the body to SosManager like a received message. */
+    private static JSONObject sos(String path, String text) throws Exception {
+        String key = queryString(path, "key");
+        if (key != null && !key.isEmpty()) sosTestKey = com.nikhil.officetv.sos.SosCrypto.publicKey(key);
+        if (text != null && !text.trim().isEmpty()) {
+            SosManager.received(text.trim(), queryInt(path, "retained", 0) == 1, "debug-api");
+        }
+        SosManager.View v = SosManager.view();
+        JSONObject o = Actions.result(true, "SOS message handled.");
+        o.put("screen", v.screen.name());
+        o.put("siren", v.siren);
+        o.put("sos", SosManager.status());
+        return o;
+    }
+
+    /** A string query parameter of a request path, URL-decoded, or null. */
+    private static String queryString(String path, String name) {
+        int q = path.indexOf('?');
+        if (q < 0) return null;
+        for (String kv : path.substring(q + 1).split("&")) {
+            int e = kv.indexOf('=');
+            if (e > 0 && kv.substring(0, e).equals(name)) {
+                try {
+                    return java.net.URLDecoder.decode(kv.substring(e + 1), "UTF-8");
+                } catch (java.io.UnsupportedEncodingException ex) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
     private static JSONObject status() throws Exception {
         JSONObject s = Commands.status(app);
         s.put("code", Prefs.pairCode(app));
@@ -200,9 +261,36 @@ final class DebugHooks {
         String d = RelayManager.detail();
         s.put("relayDetail", d == null ? "" : d);
         s.put("castSession", CastActivity.currentSession());
+        s.put("castState", CastActivity.liveState());
+        s.put("castLive", CastActivity.liveBlocking());
+        String lastShare = Prefs.lastShareLine(app);
+        s.put("lastShare", lastShare == null ? "" : lastShare); // 5.1: "Last share: <name>, ended HH:MM (...)"
+        org.json.JSONArray codes = new org.json.JSONArray();
+        for (String c : QueueManager.slotCodes(app)) codes.put(c);
+        s.put("lineCodes", codes); // 4.9+ line mode: the 10 personal codes (empty in single mode)
         s.put("canOpenFromBackground", Actions.canOpenFromBackground(app));
         s.put("inForeground", OfficeTvApp.inForeground());
+        s.put("resumed", OfficeTvApp.resumed());
+        s.put("leftOnPurpose", AutoOpen.hasLeftOnPurpose());
+        SosManager.View sv = SosManager.view(); // Office TV 5.0
+        s.put("sosScreen", sv.screen.name());
+        s.put("sosSiren", sv.siren);
+        s.put("sosResumed", SosActivity.resumed());
+        s.put("sosTransport", SosManager.transport());
         return s;
+    }
+
+    /** Office TV 4.9: the Problem report as the TV screen shows it, and its QR code text (CrashLog). */
+    private static JSONObject report() throws Exception {
+        CrashLog.flush(2000);
+        String r = CrashLog.report(app);
+        JSONObject o = Actions.result(true, "Problem report.");
+        o.put("report", r);
+        o.put("compact", CrashLog.compact(r));
+        o.put("lastProblem", CrashLog.lastProblemStatus(app));
+        o.put("problems7d", CrashLog.problems7d(app));
+        o.put("restartedAt", CrashLog.restartedAfterProblemAt());
+        return o;
     }
 
     /** Starts a test tone on its own thread and answers at once (ms 0: stops the tone playing). */

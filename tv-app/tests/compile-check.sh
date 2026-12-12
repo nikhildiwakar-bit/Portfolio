@@ -43,7 +43,6 @@ public final class BuildConfig {
   public static final boolean DEBUG = $DEBUG;
   public static final String APPLICATION_ID = "com.nikhil.officetv";
   public static final String BUILD_TYPE = "$TYPE";
-  public static final String FLAVOR = "full";
   public static final int VERSION_CODE = 9;
   public static final String VERSION_NAME = "3.0";
 }

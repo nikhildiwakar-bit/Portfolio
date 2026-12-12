@@ -35,6 +35,29 @@ Both implementations **must** reproduce them exactly.
   uppercase → remove spaces and dashes (`-`, U+2010–U+2015) → map `O`→`0`, `I`→`1`, `L`→`1` → must then
   be exactly 10 characters from the alphabet, otherwise invalid (`null`). `U` is invalid.
 
+**4-digit codes (Office TV 3.6+).** TVs show a 4-digit code (`0000`–`9999`, same derivation as below) and also use
+the MQTT brokers (§6). 10⁴ codes are shared by every TV, so two TVs can draw the same one; a TV checks its code for
+another TV and the receivers detect a second TV on a session (§8b).
+
+**Personal codes (Office TV 4.9+, line mode, §11).** In "Many laptops" mode the TV also shows 10 personal codes: the
+TV code plus a 2-digit suffix that is unique on that TV, 6 digits, displayed as `4821-37`. Normalisation as above: 6
+digits are valid (`4821 37`, `4821-37`, `482137`), 5 and 7 are not. A personal code is bound to the first laptop that
+joins with it and is used once: when that person leaves the line, the slot gets a new suffix. Every personal code
+changes with the TV code.
+
+**Code lifetime (Office TV 4.9+).** The code survives restarts. It does **not** change when Office TV opens, on Home,
+when the screen turns on or when the app restarts. It changes only:
+
+- with **New TV code** on the home screen (which also replaces the phone secret, §10);
+- when another TV uses the same code (§8b): at once, or right after the meeting that is live on this TV (a TV in a
+  live meeting never gets a new code); in line mode the line is then told `removed` / `new-meeting` and cleared;
+- **2 minutes after a laptop or phone meeting ended**, unless another meeting started meanwhile, and in line mode not
+  while people are in the line (the renewal waits until the line is empty or has expired after 30 minutes idle) (a "one-time" code:
+  the next meeting gets a fresh code, so a laptop that shared to this TV cannot "Share again" onto it later from
+  another room; the 2 minutes keep "Share again with sound" and a quick re-share working). A meeting cut off by a
+  restart counts as ended at the restart. The plan is kept in prefs (`code_renew_at`, `code_conflict`,
+  `code_meeting`).
+
 ## 2. Derivation
 
 All strings are UTF-8. `SHA256` is plain SHA-256.
@@ -43,6 +66,13 @@ All strings are UTF-8. `SHA256` is plain SHA-256.
 |---|---|
 | topic | `"otv" + hex_lower(SHA256("officetv/topic/v1:" + code)[0..16))` → 35 chars |
 | key | `SHA256("officetv/key/v1:" + code)` → 32-byte AES-256-GCM key |
+| topic, 4-digit code (3.6+) | `"otv2" + hex_lower(SHA256("officetv/topic/v2:" + code)[0..16))` → 36 chars |
+| key, 4-digit code (3.6+) | `SHA256("officetv/key/v2:" + code)` |
+| topic, 6-digit personal code (4.9+) | the topic of its TV code (its first 4 digits): one connection on the TV |
+| key, 6-digit personal code (4.9+) | `SHA256("officetv/key/v3:" + all 6 digits)` |
+
+A personal code's envelopes use the same AAD (the topic) as the TV code's, but its own key, so only that laptop (and
+the TV) can read or forge them; the TV tries the TV code's key, then the 10 personal codes' keys (a "key ring").
 
 ## 3. Message envelope (ntfy message body)
 
@@ -73,11 +103,11 @@ TV → website (`dir: "t2c"`):
 ```
 
 - `id`: 10+ random base36 chars, unique per message. `ts`: sender clock, milliseconds since epoch.
-- Each side ignores messages with its own direction (both directions share one topic).
+- Each side ignores messages with its own direction (both directions share one topic). The TV also ignores `t2l` (its pushes, §11) and websites before 4.9 ignore it too.
 - **Freshness (TV side):** accept a `c2t` message only if `|ts/1000 − event.time| ≤ 300`, where
   `event.time` is the ntfy server's receive time in seconds (so the TV's own clock doesn't matter).
   If `event.time` is missing, compare with the TV clock. Commands the relay received more than 300 s ago
-  (backlog after an outage) are dropped too, and so is any `id` seen in the last 256 messages. The
+  (backlog after an outage) are dropped too, and so is any `id` seen in the last 1024 messages (256 before 4.9). The
   laptop's clock must be roughly right; laptops sync automatically.
 - The website matches acks by `re` against the commands it sent and ignores everything else.
 - An ack is always a single envelope (`part` 0 of `parts` 1). If a result would not fit, the TV drops
@@ -91,10 +121,11 @@ as is. Office TV 3.0 has two commands:
 | `cmd` | `args` | ack |
 |---|---|---|
 | `ping` | `{}` | `ok:true`, `msg` "The TV is online.", `data` = status object |
-| `cast` | `{action:"start"\|"stop", session}` (session: 12–32 chars `[a-z0-9]`) | see §8; `start` acks carry the status object in `data` |
+| `cast` | `{action:"start"\|"stop", session, owner?, ticket?, presenter?}` (session: 12–32 chars `[a-z0-9]`; owner, 4.9+, optional: a random per-browser id, 8–64 chars `[A-Za-z0-9_-]`; ticket, 4.9+ line mode: the laptop's ticket from `queue join`; presenter, 5.1+, optional: who is sharing, §13) | see §8 and §11; `start` acks carry the status object in `data` |
+| `queue` | 4.9+: `{action:"join"\|"beat"\|"leave", ticket, name?, mqtt?}` | see §11 |
 
 **Every other command** (including `open`, `youtube`, `key`, `volume`, `apps`, `app`, `file`, `screen`,
-`awake` and `rename` from Office TV 2.x) is answered with
+`awake` and `rename` from Office TV 2.x, and `queue` on Office TV 4.8 and older) is answered with
 `{"ok":false,"msg":"This feature is not available on this TV app version."}`.
 
 Status object:
@@ -109,15 +140,30 @@ Status object:
 |---|---|
 | `name` | TV name (1–40 chars), set with **Rename TV** on the TV. Defaults to maker + model. |
 | `features` | What this app version supports. `["cast"]` in 3.0, `["cast","phone"]` since 3.3. |
-| `accessibility` | Full flavor: the Accessibility service is on. Always false in the lite flavor. |
+| `accessibility` | The Accessibility service is on. (`flavor` is always `"full"` since 5.0: one APK; 4.x "lite" APKs sent `"lite"` and false here.) |
 | `needsPermission` | Android 10+ only: true when the TV cannot open the cast screen while another app is in front (neither Accessibility nor "Display over other apps" is allowed). The TV's home screen shows the one-time setup. |
 | `keepAwake` | **Keep screen on** is enabled (default). |
+| `autoOpen` | 4.9+: how the last automatic opening at power-on / wake-up went: `"ok"` (Office TV was in front), `"blocked-setup"` (Android 10+ blocked it: the one-time setup is missing), `"lost-race"` (another app, usually the TV's launcher, stayed in front), `""` (none yet), or `"off"` (**When the TV turns on** is set to the TV's home). |
+| `homeApp` | 4.9+: Office TV is the TV's default home app. |
 | `webview` | Version of the web engine the cast screen uses ("" if unknown). |
 | `webviewOk` | False when that engine is known to be missing or older than 72 (then `cast start` fails with an update message). |
 | `casting` | A cast screen is open on the TV right now. |
 | `phone` | 3.3+: the TV accepts Android phone mirroring on the local network (section 10). |
 | `phonePort` | TCP port of the phone mirroring server (47300–47309), 0 if it is not running. |
 | `phoneConnected` | A phone is connected right now. |
+| `busy` | 4.9+: a laptop meeting is live (§8: another laptop's `cast start` is refused) or a phone is mirroring. |
+| `mode` | 4.9+: `"single"` (one laptop at a time, the default) or `"line"` (many laptops in a line, §11). |
+| `line` | 4.9+: laptops in the line (presenting, called and waiting); 0 in single mode. `features` lists `"queue"`. |
+| `tvId` | 4.9+: this TV's permanent random id (16 chars `[a-z0-9]`, made once, never renewed, not even with a new code). Two TVs that answer one code have different ids. |
+| `lastProblem` | 4.9+: the last problem recorded on the TV, `"yyyy-MM-dd HH:mm <kind>"` in the TV's local time (at most 160 chars), `""` if none. Kinds: `unexpected`, `tv-restarted`, `renderer-crashed`, `renderer-killed`, `crash`, `native-crash`, `anr`, `low-memory`, `webview-update`, `killed` (README, "Problem report"). |
+| `problems7d` | 4.9+: number of problems in the last 7 days (int). The details are on the TV's Problem report. |
+| `sos` | 5.0+: `"active"` while an earthquake SOS or drill is on the TV (§12), else `""`. `features` lists `"sos"`. |
+| `presenter` | 5.1+: the name of who is sharing right now (§13): the laptop's presenter while a cast screen is open, else the mirroring phone's name, else `""`. The name only, never the e-mail. |
+| `castReceiver` | 5.2+: the TV has a built-in Google Cast receiver (`com.google.android.apps.mediashell` installed and enabled), so phones can share with their own Cast, without any app (§10). |
+| `castName` | 5.2+: the TV's name in the phones' Cast list (Settings.Global `device_name`, else Settings.Secure `bluetooth_name`, else the model; at most 40 chars), `""` when `castReceiver` is false. |
+
+Both fields are additive: older websites ignore them, older apps never send them. They never contain the TV code,
+the phone secret or session ids.
 
 ## 6. Relay usage
 
@@ -155,13 +201,16 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
    opens a second event stream on the topic, creates the `RTCPeerConnection`, adds the tracks and a data
    channel `otv`, creates the offer and **waits for ICE gathering to complete** (max 4 s), so one offer
    carries every candidate (no trickle ICE).
-2. Laptop → TV command `{"cmd":"cast","args":{"action":"start","session":<random 16 chars>}}`.
+2. Laptop → TV command `{"cmd":"cast","args":{"action":"start","session":<random 16 chars>}}` (5.1+ websites add
+   `"presenter":{"name":"Nikhil Diwakar","email":"nikhil.diwakar@fsksurat.in","source":"chrome"}`, §13).
 3. **TV app** opens `CastActivity` and loads
    `https://fs-office-tv.up.railway.app/receive.html#s=<session>&code=<TV code>[&relay=<url>]`
    (`relay` only when not the default; its value is URI-encoded). The URL is fixed in the app (the laptop
    cannot choose it). The fragment is never sent to a server; the page removes it from the address bar at
-   once, and the WebView blocks all navigation, so the TV code never reaches another site. The only
-   JavaScript interface is `OfficeTvCast.close()`. The ack:
+   once, and the WebView blocks all navigation, so the TV code never reaches another site. The JavaScript
+   interface is `OfficeTvCast`: `close()`, `closeWith(reason)` (4.2+), and (4.9+) `state(state)` (the receiver's
+   state: `waiting`, `connecting`, `playing`, `approval` (the guest question is on screen), `reconnecting`, `ended`;
+   `ended` comes before the page's closing text) and `conflict()` (§8b); none returns data. The ack:
    - `ok:true` "The TV is ready to show your screen." once the cast screen is open (the TV waits up to 8 s
      for it; `data` = status object).
    - `ok:false` "The TV needs a one-time setup before it can show your screen: on the TV, open Office TV
@@ -171,6 +220,13 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
      update “Android System WebView” (or Google Chrome) from the TV's app store." (the TV shows the same
      message full screen for a few seconds).
    - `ok:false` "Invalid screen sharing session. Please reload the page and try again." for a bad session.
+   - 4.9+: `ok:false` "This TV is already showing another laptop. Ask that person to click Stop sharing (or press
+     Back on the TV remote), then share again." when a meeting is live on the TV, and "A phone is showing its screen
+     on this TV. Stop it on the phone (or press Back on the TV remote), then share again." while a phone mirrors
+     (`data` = status object). Nothing is opened (with a 4-digit code the laptop's offer may be out already; no
+     receiver answers it). See "A live meeting is never replaced" below.
+   - 4.9+: `cast stop` without a session ("stop whatever is shown") is refused while a meeting is live:
+     `ok:false` "Screen sharing was not stopped: a meeting is live on the TV. ..."; a laptop stops its own session.
 4. Laptop publishes the **offer** as `c2r` signal messages. The receiver subscribes with
    `/sse?since=5m`, so an offer published before the page finished loading is replayed by ntfy.
 5. Receiver answers (again after ICE gathering completes) with `r2c` signal messages and plays the
@@ -186,9 +242,29 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
 
 **The TV's cast screen** (`CastActivity`):
 
-- One at a time (`singleTask`). A new `start` replaces the current session in place (the old WebView is
-  destroyed, which closes its peer connection, so the old laptop sees the TV leave).
+- One at a time (`singleTask`). **A live meeting is never replaced (4.9+).** One decision,
+  `CastActivity.startDecision(session, owner)` (ALLOW or BUSY), is asked by `Commands.cast` before anything opens
+  and again in `CastActivity.load()`:
+  - the same session again: kept (ALLOW);
+  - a phone is mirroring: BUSY;
+  - the session on screen is live: BUSY, unless the new `start` has the same `owner` as that session (a browser
+    replacing its own share). Live = the receiver page's state (`OfficeTvCast.state`) is `playing` or `approval`;
+    `connecting` for less than 60 s; `reconnecting` for less than 45 s; opening (no state yet) or `waiting` for less
+    than 20 s (after that the laptop evidently did not come). `ended` is not live.
+  - otherwise ALLOW: a session that is not live any more is replaced in place (the old WebView is destroyed, which
+    closes its peer connection, so the old laptop sees the TV leave with reason `replaced`).
+
+  Before refusing, `cast start` waits up to 1.5 s for the session on screen to end: the website's "Share again with
+  sound" says `bye` on the data channel, then sends a new `start` about 300 ms later. Refusals and replacements are
+  logged (`CrashLog` notes; "Last refused" and "Last share ended: another laptop started sharing" on the home screen).
+  In line mode (§11) `QueueManager.admit` decides with the line's order around it and adds QUEUED (a waiting laptop
+  gets its place, nothing opens). Back on the remote always frees the TV (in line mode it takes two presses).
 - Full screen (immersive), black, screen kept on, hardware accelerated; the screen is woken from standby.
+- 5.1+: who is sharing, as native views over the picture (§13): "<Name> is sharing" and the e-mail (or "name typed on
+  the laptop") in a large pill at the top centre from the moment the screen opens until 10 s after the picture appears
+  (page state `playing`), then a small semi-transparent "<Name> is sharing" label in the top-right corner (below the
+  page's "TV camera on" pill) for the rest of the session. Without `presenter` (websites before 5.1): "Laptop is
+  sharing" for 5 s once the picture appears, then nothing.
   A native "Getting ready…" is shown until the receiver page has drawn; the page then shows its own
   "Waiting for the laptop…".
 - **Back** on the remote (or Esc), the laptop's stop, `OfficeTvCast.close()` or a problem message timing out
@@ -219,6 +295,36 @@ Signal message (plaintext, sealed exactly like commands: same key, AAD = topic, 
 Relay cost of one sharing session: 4 messages (command, ack, offer, answer), plus 2 if stopped before
 the connection was up.
 
+### 8b. Two TVs with one code (4.9+)
+
+4-digit codes can collide (§1). Three things find a second TV on this TV's code, with no website change:
+
+- **The receiver page** (`CastChannel` / `CastReceiver` in `tv/cast.js`, bundled in the APK). Each receiver remembers
+  the ids of the `r2c` messages it sent (also in `localStorage`, so a page opened again for the same session does not
+  take its own earlier messages for another TV's). An `r2c` message for its session with any other id (another TV's
+  `ready`, `answer` or `bye`; fresh by the same 300 s rule) is foreign. 4-digit sessions show nothing of the laptop
+  (picture, sound, direct video, camera) until the network check (and a guest's OK) passed **and** 1 s
+  (`HOLD_MS`) after the connection came up. A foreign message before anything is shown ends the session with reason
+  `conflict` on that TV, showing nothing: the laptop gets `{"type":"tvbye","reason":"conflict"}` + `bye` on the data
+  channel if it is open, and a relay `bye` with data `conflict` (even before an offer came, so the laptop does not
+  wait for an answer). Older websites show a generic stop or "The TV could not show your screen". The page calls
+  `OfficeTvCast.conflict()`. A foreign message after the picture is shown does not end the meeting; the page calls
+  `conflict()` once. Both TVs normally see each other, so both end.
+- **Passive detection** (`RelayClient`, no extra messages): a `t2c` ack on the topic for a command this TV ran (or
+  runs a moment later), with an ack id this TV never sent, comes from another TV (`Handler.onConflict`, once per
+  command). It also catches TVs with older apps (3.6–4.8).
+- **The code check** (`RelayClient.probe`): a `c2t` `ping` with a fresh id that this TV does not answer itself; any
+  ack is another TV. It waits up to 5 s for two brokers, then goes to every connected broker; over ntfy only when no broker
+  is up, and only for the first check after a start or a new code (ntfy's daily quota is shared by the whole office). Without the ntfy server clock it
+  reads the `Date` header of a `HEAD` of the relay root first. Answer wait 4 s. Result FREE, TAKEN or UNKNOWN (the
+  ping could not go out: checked again in 30 s, not taken as free). Run when the relay is first connected, when it is
+  back after being down 30 s or more, when the screen turns on, and every 5 minutes plus up to 1 minute at random.
+  TVs answer a `ping` on its own thread (a slow `cast start` never delays it), and a `ping` over MQTT even when its
+  time is off (another TV's clock may be wrong; MQTT keeps no history, so it is never an old copy).
+
+In every case the TV gets a new code (`taken`) at once, or right after the meeting that is live on it. After five
+taken codes in a row it waits for the next check.
+
 ### 8a. The TV's camera (4.4+)
 
 While a laptop shares, its video meeting (Google Meet, Zoom, Teams in Chrome or Edge) can use the TV's camera
@@ -236,7 +342,7 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   bandwidth ramps up), then `{"state":"on"}`; `{"state":"off"}` when stopped, or
   `{"state":"error","msg":…}` with a plain-English reason. The TV shows "TV camera on" (top right) the whole
   time; the camera is released when the laptop says off, the share ends, or the page closes.
-- The website shows a "TV camera" panel (preview, Turn on / Turn off). With the **Office TV Camera** extension,
+- The website shows a "TV camera" panel (preview, Turn on / Turn off). With the **Office TV Helper** extension (1.0 was called "Office TV Camera"),
   meeting tabs list a camera called "Office TV camera" while a share with a camera-capable TV runs. Picking it
   turns the TV camera on and passes the picture to the meeting over a WebRTC link inside the laptop
   (`{otvcam:…}` window messages, see `tv/tvcam.js`); the meeting stopping its camera turns it off again (if a
@@ -250,19 +356,41 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
 
 - Log lines with tag `OfficeTV`: `OTV_TEST port=<p> token=<t> code=<TV code>` when the background service
   starts, `OTV_TEST relay=<STATE> code=<code>` on every relay state change (`CONNECTED`, `CONNECTING`,
-  `OFFLINE`, `RATE_LIMITED`, `STOPPED`), `OTV_TEST cast=open|page-loaded|message|closed session=<s> …`
+  `OFFLINE`, `RATE_LIMITED`, `STOPPED`), `OTV_TEST cast=open|page-loaded|message|closed|refused|conflict session=<s> …`, `cast=state <state> session=<s>` (4.9+),
+  `code=<code> reason=button|taken|after-meeting`, `code-check code=<c> result=FREE|TAKEN|UNKNOWN tries=<n>`
   and `OTV_TEST a11y=connected`; for phone mirroring `OTV_TEST phonekey=<secret>`, `phone=listening port=<p>`,
-  `phone=connected|config|screen opened|decoding …|disconnected …|rejected reason=auth|busy` (TV role) and
-  `sender=CONNECTING|STREAMING|IDLE|ERROR msg=…`, `sender=frames n=<n>` (phone role). Phone sound (3.5+):
+  `phone=connected|config|screen opened|decoding …|disconnected …|rejected reason=auth|busy|laptop` (TV role) and
+  `sender=CONNECTING|STREAMING|IDLE|ERROR msg=…`, `sender=frames n=<n>` (phone role); 5.1.1+ also
+  `sender=config <w>x<h>` (the encoder's first output), `sender=nudge n=<n>` (the phone made its screen draw a
+  frame for the encoder) and `phone=decoder restarted (no picture)`. Phone sound (3.5+):
   `phone=audio playing rate=<hz> ch=<n>` once when the TV starts playing, then about every 5 s
   `phone=audio chunks=<n> rms=<average RMS of the last 5 s> dropped=<n> underruns=<n>` (TV role), and
   `sender=audio on rate=<hz> ch=<n>` or `sender=audio off reason=<api|permission|error …>` (phone role).
 - A JSON API on **127.0.0.1 only** (port 8080–8090; reach it with `adb forward`), header `X-Token: <t>`:
-  `GET /api/status` (status object + `code`, `relay`, `relayDetail`, `castSession`,
-  `canOpenFromBackground`, `inForeground`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
+  `GET /api/status` (status object + `code`, `relay`, `relayDetail`, `castSession`, `castState` and `castLive` (4.9+),
+  `canOpenFromBackground`, `inForeground`, 4.9: `resumed`, `leftOnPurpose`), `GET /api/report` (4.9: the Problem report text, its QR text
+  `compact`, `lastProblem`, `problems7d`, `restartedAt`), `POST /api/cmd {"cmd":…,"args":{…}}`, which runs a command
   exactly like one that came through the relay, and `POST /api/tone?ms=<n>`, which plays a 440 Hz test tone
   (stereo 48 kHz 16-bit, amplitude 12000, `USAGE_MEDIA`, capture allowed) for up to 30 s on its own thread
   (`ms=0` stops it; a new tone replaces the one playing) and logs `tone=start|done|replaced|error`.
+
+- 5.1 (who is sharing, §13): `OTV_TEST cast=presenter name=<name> source=<chrome|typed> email=<yes|no> session=<s>` when a
+  cast screen opens with a presenter (`cast=presenter none session=<s>` without one), `cast=presenter corner session=<s>`
+  when the large banner becomes the corner label, `phone=device name=<name>` (TV: a phone said its name) and
+  `phone=presenter name=<name> source=phone email=no`. `GET /api/status` adds `lastShare` (the home screen's "Last
+  share: <name>, ended HH:MM (...)" line, `""` before the first share); the Problem report has the same line.
+- 5.0 (SOS, §12): `OTV_TEST sos=listener topic=…`, `sos=listening brokers=<n>/<total>[ ntfy]`,
+  `sos=message kind=<k> result=<STARTED|REPLACED|CLEARED|RECORDED|DUPLICATE|TOO_OLD|FUTURE|ALREADY_CLEARED|OLDER|LOWER_PRIORITY> retained=<b> via=<mqtt|ntfy|debug-api>`,
+  `sos=ignored reason=malformed|signature`, `sos=open screen=<S>`, `sos=screen resumed screen=<S>`, `sos=screen closed`,
+  `sos=siren playing usage=alarm why=<screen>`, `sos=siren off`, `sos=siren error …`. `POST /api/sos?key=<b64>&retained=0|1`
+  with a signed message as the body hands it to SosManager as if it came from the SOS topic; `key` registers a test public
+  key that this debug build then trusts next to the school key (release builds trust only `SosKeys`). The answer has
+  `screen` (`NONE`, `SOS`, `SOS_OLD`, `DRILL`, `CLEAR`), `siren` and `sos`; `GET /api/status` adds `sosScreen`,
+  `sosSiren`, `sosResumed` and `sosTransport`.
+- 4.9 (power-on): `OTV_TEST home=auto-open why=<boot|a11y at boot|screen on|user present|screensaver ended|launcher shown> result=<ok|blocked-setup|lost-race> tries=<n>`
+  after the checks (or `… skip-<reason>` when nothing was opened, `… result=cancelled skip-<reason>`),
+  `home=launcher shown pkg=<p>`, `home=other tv apps`, `a11y=watching <packages>`, and
+  `POST /api/other-tv-apps`, which does what the home screen's **Other TV apps** button does.
 
 `tv-app/ci/smoke.sh` uses both on emulators, and `tv-app/ci/relay-cast.mjs` then repeats `ping` and
 `cast start/stop` through the real ntfy.sh with the website's own `tv/otv.js`. `tv-app/ci/phone-smoke.sh`
@@ -281,6 +409,14 @@ MirrorProtocol.java` (pure Java, shared by both roles and by `tests/jvm/mirror/M
 with the TV code (**New TV code**), which also ends a running phone session. The phone app handles that https
 link and `officetvphone://connect?h=…&p=…&k=…&n=…` (the website's fallback deep link) in `PhoneSendActivity`.
 
+3.4+ appends `&c=<TV code>`; 5.2+ also appends `&cast=1|0` (the TV has a built-in Google Cast receiver) and, with
+`cast=1`, `&castName=<the TV's name in the phone's Cast list, URL-encoded, at most 40 chars>`. Both are optional:
+`PhoneSendActivity` and older phone pages ignore them. With `cast=1` the phone page offers the phone's own Cast
+first (Quick Settings → Cast / Screen cast / Smart View → castName, or the button
+`intent:#Intent;action=android.settings.CAST_SETTINGS;end`); that stream goes to the TV's Cast receiver, not to
+Office TV. The app's install fallback (`browser_fallback_url`) is `phone.html?install=1#n=…&cast=…&castName=…` (never
+the address or secret).
+
 **Transport:** one TCP connection from the phone to the TV, port 47300 (47301–47309 if taken), TCP_NODELAY.
 
 **Handshake:**
@@ -290,6 +426,7 @@ link and `officetvphone://connect?h=…&p=…&k=…&n=…` (the website's fallba
 | phone → TV | `"OTVP1"` · nonce (16 random bytes) · HMAC-SHA256(secret, nonce ‖ `"phone"`) — 53 bytes |
 | TV → phone (accepted) | `"OK"` · HMAC-SHA256(secret, nonce ‖ `"tv"`) — 34 bytes, proves it is the TV from the QR code |
 | TV → phone (refused) | `"NO"` · reason: 1 = wrong secret (old QR code), 2 = busy (another phone is connected), 3 = version |
+| TV → phone (4.9+, a laptop meeting is live) | `"OK"` · HMAC as above, then a BYE (error) with "This TV is showing a laptop right now. …", then the TV closes: every phone version shows that text (older phones show reason 2 as "another phone"). |
 
 The TV closes the connection at once on wrong magic, compares MACs in constant time, allows 4 s for the
 handshake and at most 4 handshakes at a time, and accepts one phone at a time.
@@ -305,8 +442,11 @@ handshake and at most 4 handshakes at a time, and accepts one phone at a time.
 | 5 | KEYREQ | TV → phone | empty: send a key frame now (decoder (re)started, or frames were dropped) |
 | 6 | AUDIO_CONFIG | phone → TV | sampleRate u32 · channels u8 (1, 2) · encoding u8 (1 = PCM16). Sound follows: sent before the first AUDIO message (3.5+). A new one replaces the format; a bad one only turns the sound off. |
 | 7 | AUDIO | phone → TV | pts i64 (µs) · PCM 16-bit little-endian, channels interleaved (3.5+) |
+| 8 | CAPS | TV → phone | flags u8 (1 = the TV plays AUDIO); sent right after the handshake (3.5+) |
+| 9 | DEVICE | phone → TV | the phone's name, UTF-8, at most 40 characters (5.1+): Settings > About phone > Device name, else maker and model. Sent once, right after the handshake; the TV shows "<name> is sharing" like a laptop's presenter (§13). |
 
-A receiver ignores message types it does not know, so older TVs (3.3, 3.4) simply show the video without sound.
+A receiver ignores message types it does not know, so older TVs (3.3, 3.4) simply show the video without sound, and TVs
+before 5.1 skip DEVICE. A phone before 5.1 sends no DEVICE: the TV then shows no name.
 
 **Latency rules.** Phone: hardware H.264 encoder with Surface input, long side ≤ 1920 (aspect kept, even or
 16-aligned sides as the codec requires), ~8 Mbit/s (scaled down for smaller sizes), 60 fps (30 on weak devices),
@@ -316,6 +456,21 @@ frames waiting; beyond that it drops non-key frames and requests a sync frame. T
 SurfaceView with `low-latency` 1 (API 30+), `priority` 0 and `operating-rate` 120 (API 23+) and common vendor
 low-latency keys; each frame is queued on arrival and rendered as soon as it is decoded (no pts pacing); more
 than 6 frames waiting are dropped up to the next key frame (and KEYREQ is sent).
+
+**First picture (5.1.1).** A phone's screen capture gives the encoder a frame only when something on the phone's screen
+changes, and the encoder puts out nothing (not even SPS/PPS, so no CONFIG) before its first frame; "repeat the previous
+frame" and a sync-frame request both need a frame to work on. So a screen that was still when sharing started, or a
+lost key frame on a still screen, could leave the TV on "Connecting to the phone…" forever. Since 5.1.1 (all messages
+and their meaning unchanged, so every older phone and TV still works with it):
+- **Phone:** if the encoder has put out nothing 1 s after it started, or the TV asked for a key frame and the encoder
+  has been silent for 0.5 s, the phone sets its VirtualDisplay's surface off and on again (Android then draws the
+  screen into it once) and asks for a sync frame; at most once a second (every 3 s after 5 tries). On KEYREQ, if
+  nothing came out of the encoder after its last key frame, that key frame is sent again at once (it is still the
+  current picture), besides the sync-frame request.
+- **TV:** until the decoder shows its first picture (again after each new decoder), the TV sends KEYREQ every second,
+  also before the CONFIG came (older phones only ask their encoder for a sync frame). A decoder that got key frames for
+  4 s without showing a picture is replaced (at most twice). While it waits, the TV's "Connecting to the phone…" screen
+  has moving dots.
 
 **Sound (3.5+).** The sound of the apps playing on the phone plays on the TV.
 
@@ -338,3 +493,232 @@ than 6 frames waiting are dropped up to the next key frame (and KEYREQ is sent).
 - **Capture policy:** on Android 10+ the TV's `AudioTrack` uses
   `setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)`, so the TV's own output is never captured
   again (on a CI emulator the phone and the TV are the same device, which would otherwise echo).
+
+## 11. Many laptops in a line (Office TV 4.9+, `queue`)
+
+A TV setting (home screen: **Laptops: One at a time** / **Laptops: Many, in a line (up to 10)**, prefs `share_mode`).
+One at a time is the default and behaves as in §8. In line mode the TV shows 10 personal codes (§1) at once, one per
+person. The first laptop to connect presents; up to 9 others join with their own codes and wait in the order they
+joined. When the presenter stops, the next one is called automatically and has a **turn window** (TV setting 30, 60 or
+120 s, default 60; prefs `turn_window_s`) to start sharing. Waiting laptops hold no WebRTC connection, only the relay.
+Code: `line/LineModel.java` (the rules, pure Java), `QueueManager.java` (Android glue), `LineDashboard` (home screen),
+`LinePanel` (cast screen); `tv/line.js` (`LineClient`, the laptop) and `tv/app.js`.
+
+### Commands (`c2t`, each with exactly one ack; the ack is sealed with the key the command came with)
+
+- `queue {action:"join", ticket, name?, mqtt}`: `ticket` 12–32 `[a-z0-9]` (the website: 16 random characters, kept for
+  the tab); `name` optional, at most 40 characters, cleaned by the TV (without one the TV shows "Laptop N"); `mqtt`:
+  the laptop has a broker (it sends beats). Sent with the TV code: the TV gives the laptop the first free personal
+  code; sent with a personal code: binds that code to the ticket. The same ticket again only updates the name.
+  - `ok:true`, `msg` "It is your turn." or "You are number 2 in line for Conference Room.", `data` =
+    `{queue:{v:1, mode:"line", state:"called"|"waiting"|"presenting", pos, of, code, turnMs, left?, beatMs, paused},
+    status:{…}}`. `pos` 1 = presenting or called; a laptop from an older website (no ticket) or a phone that is live
+    counts as place 1. `code` = this laptop's personal code (the website switches to it). `left` = ms left of the turn.
+  - `ok:false` with `data.queue.state "refused"`: the line is full ("The line for <TV> is full (10 laptops). ..."), the
+    personal code is used by another ticket ("This personal code is already used by another laptop. Use a free code
+    shown on the TV."), or the personal code is no longer valid.
+  - One-laptop mode: `data.queue = {v:1, mode:"single", state:"called"|"busy", code}`: "It is your turn." (the TV is
+    free; the website then sends `cast start`) or the busy text of §8.
+  - TVs on 4.8 or older answer "not available" (no `data.queue`): the website uses the old `cast start`.
+- `queue {action:"beat", ticket}`: the same `data.queue` (ok:false "You are no longer in the line. ..." for an unknown
+  ticket). Every 60 s, every 30 s for places 1 and 2; over MQTT only (no ntfy copy).
+- `queue {action:"leave", ticket}`: `ok:true` (the page's Leave line button and `pagehide`).
+- `cast {action:"start", session, ticket}`: presents when this ticket's person is **called** (or presenting, or within 3 s
+  after its own share ended: "Share again with sound"). A waiting ticket gets `ok:false` "You are number N in line ...
+  Please wait for your turn." with `data.queue` (QUEUED); nothing opens. Without a ticket (an older website typing the
+  TV code): presents only if nothing is live, nobody is called and the line is empty, else `ok:false` "Someone is
+  presenting on <TV name>. Please wait until the TV is free, then share again." A live presenter is never replaced
+  (§8 applies on top). The receiver URL carries the personal code the command came with, so only that laptop can
+  signal the receiver. `Commands.cast`, `CastActivity.load` and the phone check use the same decision; a phone is
+  refused while people are in the line.
+- The TV runs `queue` (and every command except `cast` and `ping`) on a fast lane: it never waits behind a `cast start`
+  (which blocks for seconds). The TV remembers the last 1024 command ids (replays).
+
+### Pushes (TV → one laptop, `dir:"t2l"`)
+
+```json
+{"v":1,"dir":"t2l","id":"…","ts":1760000000000,"ticket":"k3j9x0a2m1p4q8r2","q":"turn","ms":60000}
+```
+
+Sealed with that laptop's personal code (same topic), `ts` by the ntfy server's clock when the TV knows it. Today's
+websites and the TV ignore this direction. A page accepts a push only for its own ticket, with `|ts − now| ≤ 300 s`, and
+each `id` once. Published to every connected broker; ntfy (`cache=no`) only as stated:
+
+| `q` | Fields | When | ntfy |
+|---|---|---|---|
+| `pos` | `pos`, `of` | a waiting person's place or the line length changed | never |
+| `turn` | `ms` (window left) | called; again every 10 s while the window is open | the first one, if the TV has no broker or the laptop joined with `mqtt:false` |
+| `removed` | `why`: `skipped` (missed twice), `removed` (by the TV), `new-meeting` (new TV code), `expired` (away 15 min, or the line idle 30 min) | the person leaves the line | if no broker / `mqtt:false` |
+
+### The line (QueueManager, LineModel)
+
+| Rule | Value |
+|---|---|
+| Size | 10 (all 10 personal codes on the home screen at once; OK on a free one gives it a new code) |
+| Order | by join time; the person at the TV can Call now (ends the current turn after "End <name>'s turn?"), Move up / down, Remove, Skip the one being called, Pause / Resume the line, start a New meeting |
+| Next | called automatically when nothing is live, the line is not paused and the TV's screen is on |
+| Turn window | 30 / 60 / 120 s (default 60); first miss: to the end of the line; second: removed (`skipped`) |
+| Away | no beat for 180 s (laptops with MQTT only): grey "away"; dropped 15 min later (`expired`) |
+| Expiry | 30 min with nothing live and no activity: everyone `expired` |
+| Re-share | the presenter's own laptop ending its share keeps the seat 3 s (`Share again with sound`); the TV ending it (Back twice, Call now) calls the next at once and tells the laptop `turn-ended` |
+| Saved | prefs `queue_state` (written with `commit()` on every change); restored after a crash or power cut if under 15 min old and for the same TV code; the last presenter is called first |
+| TV code | not renewed after a meeting while the line has people; a conflict (§8b) or New TV code clears the line (`new-meeting`), each person told with their old code before the relay reconnects |
+
+### Website flow (`tv/line.js`, `tv/app.js`)
+
+1. The click on Share screen opens the screen picker (`getDisplayMedia`, user gesture) and sends `queue join` (4- and
+   6-digit codes; 10-symbol codes go straight to `cast start`). No answer within 4 s or no `data.queue`: the old start.
+2. Called: `cast start` with the ticket on the personal code's link. Waiting: the page shows its place, its personal
+   code, Leave line and an optional name; it keeps the picked stream unused, listens for pushes on its personal code
+   over MQTT only (ntfy only if no broker connects within 3 s) and beats over MQTT.
+3. `turn`: `CastSender.start(stream, {ticket})` at once, no second click. If the capture ended while waiting: "Your turn
+   - Share now" with a notification and a flashing tab title; Share now picks the screen again.
+4. A used personal code is not typed again: after the share the field shows the TV code ("Share again" joins anew).
+
+Relay cost with a broker: no ntfy messages for the line (join, beats, pushes, `cast start` and signaling over MQTT).
+MQTT blocked: about 7 ntfy messages per person (join + ack, turn, `cast start` + ack, offer, answer), no beats.
+
+**Rollout.** Personal codes need a website that sends `queue`. Until one has contacted the TV (prefs
+`queue_site_seen`), the line card on the home screen says "Personal codes work with the updated Office TV website. Until
+then: TV code <####>, one laptop at a time; others are told the TV is busy." and still shows the personal codes.
+
+## 12. Earthquake SOS (Office TV 5.0)
+
+An admin's phone makes every Office TV of the school show an earthquake alarm, and only an admin's phone ends it. No
+server of our own: the message is signed with the school's key and goes through the public MQTT brokers of §6 (and
+ntfy). Code: `app/src/main/java/.../sos/` (pure Java: `SosKeys`, `SosCrypto`, `SosMessage`, `SosPolicy`),
+`relay/SosListener` (TV), `relay/SosPublisher` (phone), `SosManager`, `SosActivity`, `SirenPlayer` (TV), `AdminActivity`
+(phone), `tools/sos-keys.mjs` (the same crypto in JavaScript), `tv/admin.html` + `admin.js`. Test vectors:
+`tests/sos-vectors.json` (`node tools/sos-keys.mjs vectors`; its signing key is a throwaway, no private key is stored).
+
+**Keys.** One ECDSA P-256 key pair per school. TVs hold only the public key, compiled into the app
+(`SosKeys.PUBLIC_KEY`, X.509 SubjectPublicKeyInfo DER, base64url or base64). The private key (PKCS8 DER) exists offline
+with the school and on admin phones, there only encrypted with the admin's PIN. `schoolId` = the first 16 hex characters
+of SHA-256 over the public key's DER bytes. A build whose `SosKeys.PLACEHOLDER` is true has a public key whose private
+half was thrown away: nothing can be signed for it.
+
+**Topics.** MQTT `officetv/sos/<schoolId>` on every broker of §6; ntfy `otvsos<schoolId>`.
+
+**Message** (UTF-8 JSON, at most 1024 characters, sent as is: signed, not encrypted):
+
+```json
+{"v":1,"kind":"sos","id":"k3j9x0a2m1p4q8r2","ts":1760000000000,"by":"Principal","sig":"MEUCIQ…"}
+```
+
+| Field | Rule |
+|---|---|
+| `v` | 1 |
+| `kind` | `sos`, `clear` or `drill` |
+| `id` | 16 random characters `[a-z0-9]` |
+| `ts` | the admin phone's clock, ms since epoch |
+| `by` | the admin's label: 1–40 characters, trimmed, no `\|`, no control characters |
+| `sig` | ECDSA P-256 / SHA-256 signature, DER, base64url without padding (decoders accept base64 too), over the UTF-8 bytes of `v\|kind\|id\|ts\|by\|schoolId`, e.g. `1\|sos\|k3j9x0a2m1p4q8r2\|1760000000000\|Principal\|c92df918a43335b0` |
+
+**Admin phone → TVs.** `SosPublisher`: to every broker at once a CONNECT, SUBSCRIBE to the topic, PUBLISH QoS 0 with
+**RETAIN** (a TV that connects later gets the latest message at once; a `clear` replaces the retained `sos`), and a
+broker counts as "accepted" when the message comes back on its own subscription (QoS 0 has no acknowledgement); plus one
+`POST https://ntfy.sh/otvsos<schoolId>?firebase=no` (cached by ntfy for 12 h). The phone shows "N of 3 message servers
+accepted it, and ntfy.sh". Timeout 12 s.
+
+**TVs.** `SosListener` (owned by ControlService through SosManager): its own MQTT connection to every broker (not the
+relay client's, which restarts with every new TV code), subscribed to the SOS topic only. A broker's retained copy
+(PUBLISH with the retain flag, sent after each (re)subscribe) is a "stored copy". ntfy only as a fallback, when no
+broker has been connected for 60 s: one streaming `GET /otvsos<schoolId>/json?since=12h` (then `since=<last id>`),
+reconnecting after 30, 60, 120, 300 s (10 min after HTTP 429), closed as soon as a broker is back; messages ntfy received
+before the stream opened are stored copies. TVs never poll ntfy (one school IP for 500 TVs).
+
+**Checks and rules** (`SosPolicy`, pure Java, saved in prefs `sos_state` across restarts; the clock is the ntfy
+server's when the relay knows it, else the TV's):
+
+1. The signature with the compiled key (anything else is dropped silently).
+2. Each `id` once (the last 256; 64 are saved).
+3. `ts` more than 10 min in the future: refused.
+4. `clear`: ends the running alarm if its `ts` is newer than the alarm's, **whatever its age**; otherwise it is only
+   remembered (the newest clear's `ts`). No `sos` or `drill` with a `ts` at or before the newest clear ever starts.
+5. `sos` / `drill` delivered live: refused when more than 10 min old (a replay). Stored copies may be older: `sos` up to
+   12 h, `drill` up to 60 min.
+6. A newer `sos` replaces a running alarm; a `drill` never replaces an `sos`; an older message never replaces a newer.
+
+| What runs | Screen | Siren | Ends |
+|---|---|---|---|
+| `sos` | flashing red "EARTHQUAKE – SOS", "Leave the building calmly. Follow your teacher.", "भूकंप! शांति से बाहर निकलें।", "Sent by <by> at HH:MM" | until `ts` + 60 min (fail-safe) | `clear` (newer), or 12 h after `ts` |
+| `sos` stored copy over 60 min old | steady dark red "SOS was raised at HH:MM" | none | as above |
+| `drill` | the same, titled "DRILL – practice" | 60 s (none for a stored copy over 10 min old) | `clear`, or 60 min after `ts` |
+| `clear` that ended an alarm | green "All clear" | none | 30 s |
+
+What the TV does while something shows: a screen wake lock with ACQUIRE_CAUSES_WAKEUP; `SosActivity` (its own task,
+show-when-locked, turn-screen-on, immersive) over everything, started from the background with the usual Android 10+
+exemptions (Accessibility service or "Display over other apps"; else a full-screen alarm notification, best effort); a
+check every 3 s brings it back when something covers it; Back, OK, volume and all other keys are swallowed. The siren
+(`SirenPlayer`): AudioTrack, 22.05 kHz mono, 650–1500–650 Hz wail every 3.2 s, USAGE_ALARM, STREAM_ALARM and
+STREAM_MUSIC at their maximum (the old values are saved in prefs and put back when the siren stops, also after a crash),
+audio focus held. Every alarm and all clear is a CrashLog note; status `sos` (§5).
+
+**Admin set-up.** The admin QR code is
+`https://fs-office-tv.up.railway.app/admin.html#v=1&l=<label>&s=<salt>&i=<iv>&k=<ciphertext>` (all base64url without
+padding; the fragment never reaches a server). `admin.html` makes no requests and hands the query to the app as
+`officetv://admin/1?l=…&s=…&i=…&k=…` (an Android intent link with the install page as fallback); the app also handles the
+https link itself, like the TV's phone QR code (§10). Encryption: key = PBKDF2-HMAC-SHA256(PIN as UTF-8, salt (16 bytes),
+150,000 iterations, 32 bytes) (done with HmacSHA256 in the app: Android has PBKDF2WithHmacSHA256 only from API 26);
+AES-256-GCM, 12-byte IV, 128-bit tag, AAD = UTF-8 `officetv/admin/v1:` + label; plaintext = the PKCS8 private key. The
+app checks the PIN by decrypting, and that the key signs for the compiled public key, then stores the still-encrypted
+`l=&s=&i=&k=` (prefs `sos_admin`). Every action decrypts it again with the PIN (in memory, for that action only). After 5
+wrong PINs in a row the phone waits 60 s. "Create admin QR" re-encrypts the key under the new admin's label and 6-digit
+PIN with a new salt and IV. The PIN screens and the QR code are FLAG_SECURE (no screenshots).
+
+**Security notes.** Only holders of the private key can make a valid message, so nobody else can start or stop an
+alarm. The brokers are public: anyone can delete or overwrite the retained copy or block delivery, and anyone can replay a
+real message; the id, time and clear rules above limit replays to "an SOS that was raised in the last 12 hours and
+never cleared, on a TV that did not see its clear". A 6-digit PIN does not stop an offline guessing attack on a copied
+admin QR code (150,000 PBKDF2 iterations make it slower, not impossible): the QR code must be handled like the key
+itself.
+
+## 13. Who is sharing (Office TV 5.1)
+
+The TV shows who put their screen on it, from the laptop's Google account, with **no login**: no "Sign in with Google",
+no OAuth, no server of our own. Code: `tv/presenter.js` (website), `tv/camera-extension/` (the "Office TV Helper"
+extension, 1.1), `Presenter.java`, `PresenterBanner.java`, `CastActivity`, `Commands.cast`, `PhoneMirrorActivity` (TV).
+
+**Where the name comes from (website).**
+
+1. The **Office TV Helper** browser extension (1.0 was "Office TV Camera"; schools force-install it on Chromebooks with
+   Google Admin, README). Its `site-bridge.js` runs only on the Office TV website (`https://fs-office-tv.up.railway.app/*`,
+   and `localhost` for development) and marks the page `<html data-otv-helper="1.1">`. The page asks
+   `window.postMessage({otvcam:'site', type:'whoami', id})` (id: 8–40 `[a-z0-9]`); the bridge passes it to the
+   extension's background, which checks the sender's origin again and calls
+   `chrome.identity.getProfileUserInfo({accountStatus:'ANY'})` (permissions `identity`, `identity.email`). The answer
+   `{otvcam:'ext', type:'whoami', id, email}` (`email` `""` when Chrome has no signed-in account) is posted to that window
+   only, with the page's own origin as the target. Any other site gets no `data-otv-helper` mark and no answer; meeting
+   tabs (`meeting-bridge.js`) cannot ask.
+2. Without the extension, or without a Chrome account: an optional **Your name on the TV** field on the home card
+   (remembered in `localStorage` key `officetv.name`, the same key as the line's name field).
+
+The page asks once when it opens and once more at the Share click; it waits for the answer at most **800 ms**, and only
+while an extension that can answer is present (no extension: no wait at all). The display name from an e-mail: the part
+before `@` without a `+tag`, split on `.` `_` `-`, digits-only parts dropped, each part capitalised
+(`nikhil.diwakar@fsksurat.in` → "Nikhil Diwakar"; only digits: the part before `@`).
+
+**`args.presenter`** of `cast start` (also given to `queue join` as `name`, §11):
+
+| Field | Rule |
+|---|---|
+| `name` | 1–40 characters, single spaces, no control, invisible (U+200B–U+200F, U+2060–U+206F, U+FEFF) or direction-changing (U+2028–U+202E) characters. From Chrome: the name from the e-mail. |
+| `email` | only with `source:"chrome"`: lower case, at most 80 characters, `user@host.tld` shape; otherwise left out. |
+| `source` | `"chrome"` (the extension) or `"typed"` (the field). The TV treats anything else as `"typed"`. |
+
+The website leaves `presenter` out when there is no name. The largest `cast start` with a presenter (40 three-byte
+characters, an 80-character e-mail, a 32-character session, ticket and a 64-character owner) is under 1,000 bytes as an
+envelope. TVs before 5.1 ignore the field.
+
+**TV.** `Commands.cast` cleans it (`Presenter.from`: the same rules, `Prefs.cleanName` for the name) and passes it to
+`CastActivity` as intent extras (`cast_presenter_name`, `cast_presenter_email`, `cast_presenter_source`), where it is cleaned
+again. The cast screen shows the banner (§8); the status has `presenter` (the name). The name (never the e-mail) goes into
+the meeting breadcrumb and summary (`CrashLog`: "laptop, webrtc, by Nikhil Diwakar"), the Problem report and the home
+screen's last line ("Last share: Nikhil Diwakar, ended 11:47 (the laptop stopped sharing)"; prefs `last_cast_by`), so
+the person in charge can see later who put a screen on the TV. In line mode a laptop that joined without a name gets the
+presenter's name on the line panel and dashboard. Phones (5.1+) send their name in DEVICE (§10); the mirror screen shows
+"<name> is sharing" / "Android phone" the same way.
+
+**Trust.** The name is what the laptop says: anyone who knows the TV code can send any name (a typed name is shown as
+"name typed on the laptop"). The extension's e-mail is the Chrome profile's account; on a managed Chromebook that is the
+school account the person signed in with. It is a label for the people in the room, not an authentication.

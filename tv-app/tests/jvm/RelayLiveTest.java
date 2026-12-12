@@ -31,6 +31,11 @@ public final class RelayLiveTest {
                 lastState[0] = state + " " + detail;
                 System.out.println("TV state: " + lastState[0]);
             }
+
+            @Override
+            public void onConflict(String why) {
+                System.out.println("TV conflict: " + why);
+            }
         }, null);
         TestController ctl = new TestController(relay, code, null);
         int exit;

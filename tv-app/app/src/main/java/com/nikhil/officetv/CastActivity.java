@@ -54,24 +54,40 @@ import java.util.regex.Pattern;
  * anywhere else, so the code never reaches another site. The page does the WebRTC signaling itself over
  * the encrypted relay and calls OfficeTvCast.close() when sharing ends.
  *
- * <p>One receiver at a time (singleTask): a new session replaces the old one in place. Back on the remote,
- * the laptop's "Stop sharing", or the end of the stream closes it and returns to Office TV's home screen.
+ * <p>One receiver at a time (singleTask). Office TV 4.9+: a live meeting is never replaced by another laptop
+ * ({@link #startDecision}); a new session replaces the old one in place only when that one is not live any more, or
+ * when it comes from the same browser (args.owner). Back on the remote, the laptop's "Stop sharing", or the end of the
+ * stream closes it and returns to Office TV's home screen.
  */
 public class CastActivity extends Activity {
     static final String RECEIVER_URL = "https://fs-office-tv.up.railway.app/receive.html";
     static final String EXTRA_URL = "cast_url";
     static final String EXTRA_SESSION = "cast_session";
+    static final String EXTRA_OWNER = "cast_owner";
+    /** Line mode (4.9+): the ticket of the laptop whose turn it is ("" for older websites). */
+    static final String EXTRA_TICKET = "cast_ticket";
+    /** Office TV 5.1: who is sharing (args.presenter of "cast start", cleaned by Commands and again here). */
+    static final String EXTRA_PRESENTER_NAME = "cast_presenter_name";
+    static final String EXTRA_PRESENTER_EMAIL = "cast_presenter_email";
+    static final String EXTRA_PRESENTER_SOURCE = "cast_presenter_source";
+    /** The big "<Name> is sharing" banner stays this long after the picture appears, then a small corner label. */
+    static final long PRESENTER_BIG_MS = 10000;
+    /** Websites before 5.1 send no name: "Laptop is sharing" for this long, then nothing. */
+    static final long PRESENTER_ANON_MS = 5000;
 
     private static final String TAG = "OfficeTV";
     /** The receiver page must finish loading within this time. */
     private static final long LOAD_TIMEOUT_MS = 45000;
     /** How long a problem message stays up before the TV goes back to the home screen. */
     private static final long MESSAGE_MS = 9000;
+    /** The web engine stopped (Office TV 4.9): longer, so people at the TV can read what to do. */
+    private static final long RENDERER_MESSAGE_MS = 20000;
     /**
-     * Cast screen hidden this long: end the cast, free the resources. Another app on top (Home pressed): 30 s.
+     * Cast screen hidden this long: end the cast, free the resources. Another app on top (Home pressed): 2 min
+     * (Office TV 4.9; was 30 s), so a panel's side menu or input overlay does not end a meeting.
      * The panel's screen off (a power or eco timer): 10 min, so the meeting carries on when it is woken up.
      */
-    private static final long HIDDEN_END_MS = 30000;
+    private static final long HIDDEN_END_MS = 120000;
     private static final long SCREEN_OFF_END_MS = 600000;
 
     // ---------- one receiver at a time: state shared with the relay command thread ----------
@@ -83,6 +99,10 @@ public class CastActivity extends Activity {
     /** Session a "cast start" asked for whose screen has not opened yet. */
     private static String expected = "";
 
+    /** Owner (args.owner of "cast start", see {@link #cleanOwner}) of the expected session, "" if none was given. */
+    private static String expectedOwner = "";
+    private static long expectedSince;
+
     /** True while a share is on screen or about to open (the TV waking for it must not bring up the home screen). */
     static boolean busy() {
         synchronized (LOCK) {
@@ -91,7 +111,224 @@ public class CastActivity extends Activity {
     }
     /** A "cast stop" arrived before that screen opened: close it as soon as it does. */
     private static String cancelled = "";
+    /** load() refused this session (a meeting became live meanwhile): "cast start" says the TV is busy. */
+    private static String refused = "";
     private static Bitmap poster;
+
+    // ---------- a live meeting is never replaced (Office TV 4.9+) ----------
+
+    /** What a laptop is told when this TV is showing another laptop (PROTOCOL.md section 8). */
+    static final String BUSY_LAPTOP = "This TV is already showing another laptop. Ask that person to click Stop "
+            + "sharing (or press Back on the TV remote), then share again.";
+    /** What a laptop is told while a phone mirrors to this TV. */
+    static final String BUSY_PHONE = "A phone is showing its screen on this TV. Stop it on the phone (or press Back "
+            + "on the TV remote), then share again.";
+    /**
+     * A session that has no laptop yet ("" = the page has not said anything yet, or "waiting") is live this long after
+     * it opened; after that another laptop may take the TV (the first one evidently did not come).
+     */
+    static final long WAITING_LIVE_MS = 20000;
+    /** "connecting" (the laptop's offer answered, the connection not up yet) is live this long. */
+    static final long CONNECTING_LIVE_MS = 60000;
+    /** "reconnecting" (the meeting's connection dropped) is live this long; the page itself waits 2 minutes. */
+    static final long RECONNECTING_LIVE_MS = 45000;
+    /**
+     * "cast start" for another session waits this long for the session on screen to end before it is refused: the
+     * website's "Share again with sound" ends its share (bye on the data channel), then starts a new one about
+     * 300 ms later.
+     */
+    static final long END_WAIT_MS = 1500;
+    /** The receiver page's states (tv/receive.js reports them through OfficeTvCast.state). */
+    private static final String[] PAGE_STATES = {"waiting", "connecting", "playing", "approval", "reconnecting", "ended"};
+
+    /** Owner of the session on screen ("" if unknown). Guarded by LOCK, like the fields below. */
+    private static String liveOwner = "";
+    /** The receiver page's last state for the session on screen; "" until the page says one. */
+    private static String liveState = "";
+    /** 5.1: the presenter's name of the session on screen ("" if the website sent none). */
+    private static String livePresenter = "";
+    /** {@link #now} when the session on screen opened or its page state last changed. */
+    private static long liveSince;
+
+    /**
+     * The answer to "may this new cast start now?" ({@link #startDecision}): ALLOW or BUSY, and in line mode (4.9+,
+     * {@link QueueManager#admit}) QUEUED: the laptop is in the line and waits for its turn (queue = its place).
+     */
+    static final class StartDecision {
+        enum Kind { ALLOW, BUSY, QUEUED }
+
+        final Kind kind;
+        /** For the log: what is live (BUSY), or what the new session replaces (ALLOW; "" = nothing on screen). */
+        final String detail;
+        /** BUSY: the text the laptop shows (ok:false); "" for ALLOW. */
+        final String message;
+        /** QUEUED: data.queue for the laptop (its place in the line), or null. */
+        final org.json.JSONObject queue;
+
+        private StartDecision(Kind kind, String detail, String message) {
+            this(kind, detail, message, null);
+        }
+
+        private StartDecision(Kind kind, String detail, String message, org.json.JSONObject queue) {
+            this.kind = kind;
+            this.detail = detail;
+            this.message = message;
+            this.queue = queue;
+        }
+
+        static StartDecision queued(String detail, String message, org.json.JSONObject queue) {
+            return new StartDecision(Kind.QUEUED, detail, message, queue);
+        }
+
+        static StartDecision allow(String replaces) {
+            return new StartDecision(Kind.ALLOW, replaces, "");
+        }
+
+        static StartDecision busy(String detail, String message) {
+            return new StartDecision(Kind.BUSY, detail, message);
+        }
+
+        boolean allowed() {
+            return kind == Kind.ALLOW;
+        }
+
+        @Override
+        public String toString() {
+            return kind + (detail.isEmpty() ? "" : " (" + detail + ")");
+        }
+    }
+
+    /**
+     * THE decision whether a "cast start" for this session may open now; Commands.cast asks before it opens anything
+     * and load() asks again as a safety net. owner: args.owner of the command ("" if none; older websites send none).
+     */
+    static StartDecision startDecision(String session, String owner) {
+        boolean phone = PhoneServer.current() != null; // outside LOCK: PhoneServer has its own lock
+        synchronized (LOCK) {
+            long t = now();
+            if (!currentSession.isEmpty()) {
+                return startDecision(session, owner, currentSession, liveOwner, liveState, t - liveSince, phone);
+            }
+            return startDecision(session, owner, expected, expectedOwner, "", t - expectedSince, phone);
+        }
+    }
+
+    /**
+     * The rules of {@link #startDecision(String, String)}, without any state (for tests). live*: the session on screen
+     * or opening ("" = none), its owner, its page state ("" = not reported yet) and for how long it has been in that
+     * state; phone: a phone is mirroring to this TV.
+     */
+    static StartDecision startDecision(String session, String owner, String liveSession, String liveOwner,
+            String state, long stateMs, boolean phone) {
+        String s = session == null ? "" : session;
+        String o = owner == null ? "" : owner;
+        String live = liveSession == null ? "" : liveSession;
+        if (!live.isEmpty() && live.equals(s)) return StartDecision.allow(""); // the same session again: kept
+        if (phone) return StartDecision.busy("a phone is mirroring", BUSY_PHONE);
+        if (live.isEmpty()) return StartDecision.allow("");
+        String what = "session " + shortId(live) + " " + (state == null || state.isEmpty() ? "opening" : state);
+        if (!o.isEmpty() && o.equals(liveOwner)) return StartDecision.allow(what + ", same browser");
+        if (liveFor(state, stateMs)) return StartDecision.busy(what + " for " + (stateMs / 1000) + " s", BUSY_LAPTOP);
+        return StartDecision.allow(what + " for " + (stateMs / 1000) + " s, not live");
+    }
+
+    /** True while a page in this state for this long counts as a live meeting (see the *_LIVE_MS times). */
+    static boolean liveFor(String state, long ms) {
+        String st = state == null ? "" : state;
+        switch (st) {
+            case "ended": return false;
+            case "playing":
+            case "approval": return true;
+            case "connecting": return ms < CONNECTING_LIVE_MS;
+            case "reconnecting": return ms < RECONNECTING_LIVE_MS;
+            default: return ms < WAITING_LIVE_MS; // opening, waiting
+        }
+    }
+
+    /** True while a laptop meeting is live on this TV (another laptop or a phone is refused). */
+    static boolean liveBlocking() {
+        synchronized (LOCK) {
+            long t = now();
+            if (!currentSession.isEmpty()) return liveFor(liveState, t - liveSince);
+            return !expected.isEmpty() && liveFor("", t - expectedSince);
+        }
+    }
+
+    /**
+     * {@link #startDecision(String, String)}, waiting up to ms for a refusal to turn into ALLOW (the session on screen
+     * ending: "Share again with sound", or a stop that is on its way).
+     */
+    static StartDecision awaitStartDecision(String session, String owner, long ms) {
+        return awaitStartDecision(session, owner, "", ms);
+    }
+
+    /** The same with the line (4.9+): QueueManager.admit decides; a QUEUED answer is final (no waiting). */
+    static StartDecision awaitStartDecision(String session, String owner, String ticket, long ms) {
+        long end = now() + ms;
+        StartDecision d = QueueManager.admit(session, owner, ticket);
+        while (!d.allowed()) {
+            long left = end - now();
+            if (left <= 0) break;
+            synchronized (LOCK) {
+                try {
+                    LOCK.wait(Math.min(left, 100)); // also wakes up for page states and ends (notifyAll)
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return d;
+                }
+            }
+            if (d.kind == StartDecision.Kind.QUEUED) break;
+            d = QueueManager.admit(session, owner, ticket);
+        }
+        return d;
+    }
+
+    /** The receiver page's state for its session (OfficeTvCast.state). Unknown states and other sessions are ignored. */
+    static void pageState(String session, String state) {
+        String st = state == null ? "" : state;
+        boolean known = false;
+        for (String k : PAGE_STATES) known |= k.equals(st);
+        if (!known) return;
+        synchronized (LOCK) {
+            if (session == null || !session.equals(currentSession) || st.equals(liveState) || "ended".equals(liveState)) return;
+            liveState = st;
+            liveSince = now();
+            LOCK.notifyAll();
+        }
+    }
+
+    /** The session on screen is over (a message is shown instead, or it is closing): not a live meeting any more. */
+    private static void sessionEnded(String session) {
+        synchronized (LOCK) {
+            if (session == null || !session.equals(currentSession)) return;
+            liveState = "ended";
+            liveSince = now();
+            LOCK.notifyAll();
+        }
+    }
+
+    /** The page state of the session on screen ("" if none or not reported yet). */
+    static String liveState() {
+        synchronized (LOCK) {
+            return currentSession.isEmpty() ? "" : liveState;
+        }
+    }
+
+    /** args.owner of "cast start": a per-browser id from newer websites (8-64 of [A-Za-z0-9_-]), else "". */
+    static String cleanOwner(String owner) {
+        return owner != null && owner.matches("[A-Za-z0-9_-]{8,64}") ? owner : "";
+    }
+
+    /** The first characters of a session id, for logs ("k3j9x0…"). */
+    static String shortId(String session) {
+        if (session == null || session.isEmpty()) return "-";
+        return session.length() <= 6 ? session : session.substring(0, 6) + "\u2026";
+    }
+
+    /** Monotonic milliseconds (System.nanoTime: also on a plain JVM, for the tests). */
+    static long now() {
+        return System.nanoTime() / 1000000L;
+    }
 
     static boolean validSession(String s) {
         return s != null && s.matches("[a-z0-9]{12,32}");
@@ -176,10 +413,54 @@ public class CastActivity extends Activity {
     }
 
     static Intent intent(Context c, String url, String session) {
-        return new Intent(c, CastActivity.class)
+        return intent(c, url, session, "");
+    }
+
+    static Intent intent(Context c, String url, String session, String owner) {
+        return intent(c, url, session, owner, "");
+    }
+
+    static Intent intent(Context c, String url, String session, String owner, String ticket) {
+        return intent(c, url, session, owner, ticket, null);
+    }
+
+    static Intent intent(Context c, String url, String session, String owner, String ticket, Presenter presenter) {
+        Intent i = new Intent(c, CastActivity.class)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_SESSION, session)
+                .putExtra(EXTRA_OWNER, owner == null ? "" : owner)
+                .putExtra(EXTRA_TICKET, ticket == null ? "" : ticket)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (presenter != null) {
+            i.putExtra(EXTRA_PRESENTER_NAME, presenter.name)
+                    .putExtra(EXTRA_PRESENTER_EMAIL, presenter.email)
+                    .putExtra(EXTRA_PRESENTER_SOURCE, presenter.source);
+        }
+        return i;
+    }
+
+    /** The presenter in a cast intent, cleaned again (null if none: a website before 5.1). */
+    static Presenter presenterOf(Intent intent) {
+        if (intent == null) return null;
+        return Presenter.of(intent.getStringExtra(EXTRA_PRESENTER_NAME), intent.getStringExtra(EXTRA_PRESENTER_EMAIL),
+                intent.getStringExtra(EXTRA_PRESENTER_SOURCE));
+    }
+
+    /** JVM tests only (no Activity there): a session on screen with this presenter; "" ends it. */
+    static void testOnScreen(String session, String presenter) {
+        synchronized (LOCK) {
+            currentSession = session == null ? "" : session;
+            livePresenter = presenter == null ? "" : presenter;
+            liveState = "";
+            LOCK.notifyAll();
+        }
+    }
+
+    /** 5.1 status "presenter": the name of whoever shares on this TV right now ("" if none or not known). */
+    static String presenterName() {
+        synchronized (LOCK) {
+            return currentSession.isEmpty() ? "" : livePresenter;
+        }
     }
 
     /** The session on screen, or "". */
@@ -191,9 +472,23 @@ public class CastActivity extends Activity {
 
     /** Called right before the screen is started for a session. */
     static void expect(String session) {
+        expect(session, "");
+    }
+
+    static void expect(String session, String owner) {
         synchronized (LOCK) {
             expected = session;
+            expectedOwner = owner == null ? "" : owner;
+            expectedSince = now();
             if (session.equals(cancelled)) cancelled = "";
+            if (session.equals(refused)) refused = "";
+        }
+    }
+
+    /** True if load() refused this session because a meeting became live meanwhile (checked after awaitOpened). */
+    static boolean wasRefused(String session) {
+        synchronized (LOCK) {
+            return session != null && session.equals(refused);
         }
     }
 
@@ -209,7 +504,7 @@ public class CastActivity extends Activity {
         synchronized (LOCK) {
             while (!session.equals(currentSession)) {
                 long left = end - System.currentTimeMillis();
-                if (left <= 0) return false;
+                if (left <= 0 || session.equals(refused)) return false;
                 try {
                     LOCK.wait(left);
                 } catch (InterruptedException e) {
@@ -237,6 +532,16 @@ public class CastActivity extends Activity {
         return true;
     }
 
+    /** Line mode: the person at the TV ended the current turn (Call now): the share closes, the next is called. */
+    static void endTurn() {
+        final CastActivity a;
+        synchronized (LOCK) {
+            a = current.get();
+            if (a == null || currentSession.isEmpty()) return;
+        }
+        a.ui.post(() -> a.end("turn", true));
+    }
+
     // ---------- the screen ----------
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -253,6 +558,19 @@ public class CastActivity extends Activity {
     private String failTitle;
     /** The cast screen was hidden because the TV's screen went off (standby), not because of another app. */
     private boolean hiddenScreenOff, hiddenSince;
+    /** The meeting breadcrumb (CrashLog) of this screen. */
+    private long meetingId;
+    /** Why the share of failEndSession ended, when the message alone does not say it ("renderer-killed"). */
+    private String failEnd, failEndSession;
+    /** Line mode (4.9+): the chip, hints and line panel over the picture; the double Back and the long OK. */
+    private LinePanel linePanel;
+    /** 5.1: who shares this session (null: the website sent no name), and the banner that says so. */
+    private Presenter presenter;
+    private PresenterBanner banner;
+    /** The picture of this session has appeared (the banner's timer started). */
+    private boolean bannerTimed;
+    private long lastBackAt, okDownAt;
+    private boolean okLong;
 
     private final Runnable loadTimeout = () -> {
         if (!pageLoaded) {
@@ -287,10 +605,24 @@ public class CastActivity extends Activity {
             }
         }));
         if (Build.VERSION.SDK_INT >= 30) minimalPostProcessing(w);
+        try {
+            linePanel = new LinePanel(this, root, kit, ui, () -> end("turn", true));
+            linePanel.attach();
+        } catch (RuntimeException e) {
+            linePanel = null;
+            CrashLog.note(this, "Line panel: " + e);
+        }
+        try {
+            banner = new PresenterBanner(this, root, kit, ui);
+        } catch (RuntimeException e) {
+            banner = null;
+            CrashLog.note(this, "Presenter banner: " + e);
+        }
         synchronized (LOCK) {
             current = new WeakReference<>(this);
         }
         immersive();
+        meetingId = CrashLog.meetingStarted(this, "laptop", "webrtc", "");
         load(getIntent());
     }
 
@@ -318,6 +650,14 @@ public class CastActivity extends Activity {
             if (web == null && !ending) end("invalid", false);
             return;
         }
+        String owner = cleanOwner(intent.getStringExtra(EXTRA_OWNER));
+        String ticket = intent.getStringExtra(EXTRA_TICKET);
+        Presenter who = presenterOf(intent);
+        // Line mode: the line's order is the same safety net (decided before LOCK: QueueManager asks startDecision).
+        StartDecision lineD = QueueManager.lineMode(this) ? QueueManager.admit(s, owner, ticket == null ? "" : ticket) : null;
+        boolean phone = PhoneServer.current() != null;
+        StartDecision d;
+        String replaced = "";
         synchronized (LOCK) {
             if (s.equals(cancelled)) {
                 // The laptop stopped before this screen opened.
@@ -326,12 +666,39 @@ public class CastActivity extends Activity {
                 return;
             }
             if (s.equals(currentSession) && web != null) return; // same session again: keep it
-            session = s;
-            currentSession = s;
-            if (expected.equals(s)) expected = "";
+            // Safety net behind Commands.cast: a meeting that became live meanwhile is never replaced.
+            d = currentSession.isEmpty() || web == null ? StartDecision.allow("")
+                    : startDecision(s, owner, currentSession, liveOwner, liveState, now() - liveSince, phone);
+            if (d.allowed() && lineD != null && !lineD.allowed() && !s.equals(currentSession)) d = lineD;
+            if (d.allowed()) {
+                if (web != null && !currentSession.isEmpty()) replaced = currentSession;
+                session = s;
+                currentSession = s;
+                liveOwner = owner;
+                liveState = "";
+                livePresenter = who == null ? "" : who.name;
+                liveSince = now();
+                if (expected.equals(s)) expected = "";
+            } else {
+                refused = s;
+                if (expected.equals(s)) expected = "";
+            }
             LOCK.notifyAll();
         }
+        if (!d.allowed()) {
+            CrashLog.note(this, "Cast refused: TV busy (" + d.detail + "); new session " + shortId(s) + ".");
+            DebugHooks.event("cast=refused session=" + s);
+            // A fresh screen with nothing on it (its start was withdrawn meanwhile) must not stay black.
+            if (web == null && currentSession().isEmpty()) finish();
+            return; // the meeting on screen goes on
+        }
+        if (!replaced.isEmpty()) {
+            CrashLog.note(this, "Cast replaced: session " + shortId(replaced) + " by " + shortId(s) + " (" + d.detail + ").");
+            Prefs.lastCastEnd(this, "replaced", presenter == null ? "" : presenter.name);
+        }
+        RelayManager.meetingStarted(this);
         DebugHooks.event("cast=open session=" + s);
+        showPresenter(who, s);
         ending = false;
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(loadTimeout);
@@ -363,6 +730,8 @@ public class CastActivity extends Activity {
             // On top of the "Getting ready" text; transparent until the page has drawn its black background.
             root.addView(w, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
+            if (banner != null) banner.toFront(); // "<Name> is sharing" stays above the picture
+            if (linePanel != null) linePanel.toFront(); // line chip, hints and panel above the picture too
             w.requestFocus();
             w.loadUrl(url);
             ui.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
@@ -422,7 +791,8 @@ public class CastActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         // Safe Browsing and caching stay at their defaults.
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
-        // Only close() is exposed; it carries no data, so it is harmless even if another page ever saw it.
+        // close(), closeWith(reason), state(state) and conflict(): no data comes back, so they are harmless even if
+        // another page ever saw them.
         w.addJavascriptInterface(new Bridge(forSession), "OfficeTvCast");
         w.addJavascriptInterface(new VideoBridge(forSession), "OfficeTvVideo");
         w.setWebViewClient(new Client());
@@ -448,6 +818,31 @@ public class CastActivity extends Activity {
             ui.post(() -> {
                 if (forSession.equals(session)) end(r.isEmpty() ? "receiver" : "page-" + r, true);
             });
+        }
+
+        /**
+         * Office TV 4.9+ pages: the receiver's state (waiting, connecting, playing, approval, reconnecting, ended), so
+         * the app knows whether a meeting is live ({@link #startDecision}). "ended" comes before the page's closing
+         * text, so "Share again with sound" finds the TV free.
+         */
+        @JavascriptInterface
+        public void state(String state) {
+            String st = state == null ? "" : state.replaceAll("[^a-z]", "");
+            pageState(forSession, st);
+            DebugHooks.event("cast=state " + st + " session=" + forSession);
+            if ("playing".equals(st)) ui.post(() -> picturePlaying(forSession));
+        }
+
+        /**
+         * Office TV 4.9+ pages: another TV answered this session, so two TVs have this code. This TV gets a new code
+         * (right after the meeting, if one is live here).
+         */
+        @JavascriptInterface
+        public void conflict() {
+            CrashLog.note(CastActivity.this, "Another TV answered screen sharing session " + shortId(forSession)
+                    + ": two TVs had the same code.");
+            DebugHooks.event("cast=conflict session=" + forSession);
+            RelayManager.conflict(CastActivity.this, "receiver");
         }
     }
 
@@ -604,15 +999,33 @@ public class CastActivity extends Activity {
             boolean crashed = Build.VERSION.SDK_INT >= 26 && detail != null && detail.didCrash();
             CrashLog.note(CastActivity.this, "Cast page process ended (" + (crashed ? "crashed" : "killed for memory") + ").");
             if (view == web) {
+                String why = crashed ? "renderer-crashed" : "renderer-killed";
+                Prefs.lastCastEnd(CastActivity.this, why, presenter == null ? "" : presenter.name);
+                failEnd = why;
+                failEndSession = session;
+                CrashLog.problem(CastActivity.this, why, (crashed ? "The TV's web engine crashed during a meeting"
+                        : "Android closed the TV's web engine during a meeting (low memory)") + rendererPriority(detail) + ".");
                 web = null;
                 root.removeView(view);
                 destroyQuietly(view);
-                fail("Screen sharing stopped", "The screen sharing view stopped unexpectedly. Please share again from "
-                        + "your laptop.");
+                fail("Screen sharing stopped", "The TV's web engine stopped. Press Share again on the laptop.",
+                        RENDERER_MESSAGE_MS);
             } else {
                 destroyQuietly(view);
             }
             return true;
+        }
+    }
+
+    /** ", renderer priority at exit: important" (Android 8+). */
+    private static String rendererPriority(RenderProcessGoneDetail detail) {
+        if (Build.VERSION.SDK_INT < 26 || detail == null) return "";
+        try {
+            int p = detail.rendererPriorityAtExit();
+            return ", renderer priority at exit: " + (p == WebView.RENDERER_PRIORITY_IMPORTANT ? "important"
+                    : p == WebView.RENDERER_PRIORITY_BOUND ? "bound" : p == WebView.RENDERER_PRIORITY_WAIVED ? "waived" : String.valueOf(p));
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 
@@ -634,20 +1047,32 @@ public class CastActivity extends Activity {
     }
 
     private void onCameraRequest(PermissionRequest request) {
-        Uri origin = request.getOrigin();
-        if (!cameraRequestAllowed(request.getResources(), origin == null ? null : origin.toString())) {
-            request.deny();
+        // The engine throws IllegalStateException for a request answered twice or already gone: never the app's end.
+        try {
+            Uri origin = request.getOrigin();
+            if (!cameraRequestAllowed(request.getResources(), origin == null ? null : origin.toString())) {
+                request.deny();
+                return;
+            }
+            if (Build.VERSION.SDK_INT < 23) { // granted at install
+                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                return;
+            }
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                return;
+            }
+        } catch (RuntimeException e) {
+            CrashLog.note(this, "Camera request: " + e);
             return;
         }
-        if (Build.VERSION.SDK_INT < 23) { // granted at install
-            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            return;
+        if (pendingCamera != null) {
+            try {
+                pendingCamera.deny();
+            } catch (RuntimeException e) {
+                CrashLog.note(this, "Camera request (older one): " + e);
+            }
         }
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            return;
-        }
-        if (pendingCamera != null) pendingCamera.deny();
         pendingCamera = request;
         requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
     }
@@ -718,6 +1143,49 @@ public class CastActivity extends Activity {
         DebugHooks.event("cast=page-loaded session=" + session);
     }
 
+    // ---------- 5.1: who is sharing ----------
+
+    /**
+     * A new session opened: "<Name> is sharing" (large, top centre) right away, over "Getting ready" and the page's
+     * "Waiting for the laptop"; it becomes a small corner label 10 s after the picture appears. Without a name (a
+     * website before 5.1) "Laptop is sharing" shows for 5 s once the picture appears, then nothing.
+     */
+    private void showPresenter(Presenter who, String forSession) {
+        presenter = who;
+        bannerTimed = false;
+        String name = who == null ? "" : who.name;
+        CrashLog.meetingPresenter(meetingId, name);
+        if (who != null) {
+            CrashLog.note(this, "Sharing: " + who.name + " (" + who.source + ").");
+            DebugHooks.event("cast=presenter " + who.describe() + " session=" + forSession);
+        } else {
+            DebugHooks.event("cast=presenter none session=" + forSession);
+        }
+        if (banner == null) return;
+        if (who != null) banner.showBig(who.title(), who.detail());
+        else banner.hide();
+    }
+
+    /** The receiver page shows the laptop's picture: the banner's clock starts (once per session). */
+    private void picturePlaying(String forSession) {
+        if (ending || banner == null || !forSession.equals(session) || bannerTimed) return;
+        bannerTimed = true;
+        if (presenter != null) {
+            final Presenter p = presenter;
+            banner.showBig(p.title(), p.detail());
+            banner.later(() -> {
+                if (p != presenter || ending) return;
+                banner.showSmall(p.title());
+                DebugHooks.event("cast=presenter corner session=" + forSession);
+            }, PRESENTER_BIG_MS);
+        } else {
+            banner.showBig("Laptop is sharing", "");
+            banner.later(() -> {
+                if (presenter == null) banner.hide();
+            }, PRESENTER_ANON_MS);
+        }
+    }
+
     // ---------- native status / messages (black screen, centred text) ----------
 
     private View buildOverlay() {
@@ -760,16 +1228,22 @@ public class CastActivity extends Activity {
 
     /** Shows a problem on the TV for a few seconds, then goes back to the home screen. */
     private void fail(final String title, final String text) {
+        fail(title, text, MESSAGE_MS);
+    }
+
+    private void fail(final String title, final String text, final long messageMs) {
         ui.post(() -> {
             if (ending || isFinishing()) return;
             ui.removeCallbacks(loadTimeout);
+            sessionEnded(session); // a message instead of the laptop: no meeting to protect any more
             releaseWeb("tv-error");
+            if (banner != null) banner.hide();
             showOverlay(title, text, "Press Back to close.");
             failTitle = title;
             CrashLog.note(CastActivity.this, "Cast: " + title + ".");
             DebugHooks.event("cast=message session=" + session + " text=" + text);
             ui.removeCallbacks(endAfterMessage);
-            ui.postDelayed(endAfterMessage, MESSAGE_MS);
+            ui.postDelayed(endAfterMessage, messageMs);
         });
     }
 
@@ -786,7 +1260,8 @@ public class CastActivity extends Activity {
     /** What the laptop is told when the TV ends the share for `reason` (null: the page or the laptop ended it). */
     private String laptopReason(String reason) {
         if ("hidden".equals(reason)) return hiddenScreenOff ? "screen-off" : "other-app";
-        if ("back".equals(reason)) return "back";
+        if ("turn".equals(reason)) return "turn-ended";
+        if ("back".equals(reason)) return QueueManager.lineMode(this) ? "turn-ended" : "back";
         if ("message".equals(reason)) return "tv-error";
         return null;
     }
@@ -796,14 +1271,30 @@ public class CastActivity extends Activity {
         if (ending || isFinishing()) return;
         ending = true;
         DebugHooks.event("cast=closed reason=" + reason + " session=" + session);
-        Prefs.lastCastEnd(this, "message".equals(reason) && failTitle != null ? "message: " + failTitle : reason);
+        String endReason = failEnd != null && session.equals(failEndSession) ? failEnd
+                : "message".equals(reason) && failTitle != null ? "message: " + failTitle : reason;
+        Prefs.lastCastEnd(this, endReason, presenter == null ? "" : presenter.name);
+        CrashLog.meetingEnded(this, meetingId, endReason);
+        if (banner != null) banner.hide();
         ui.removeCallbacks(loadTimeout);
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(endHidden);
+        sessionEnded(session);
         releaseWeb(laptopReason(reason));
         synchronized (LOCK) {
-            if (current.get() == this) currentSession = "";
+            if (current.get() == this) {
+                currentSession = "";
+                liveState = "";
+                liveOwner = "";
+                livePresenter = "";
+                LOCK.notifyAll();
+            }
         }
+        RelayManager.meetingEnded(this);
+        // Line mode: the TV ended this turn (Back, Call now, hidden, a problem): the next person is called at once; the
+        // laptop's own end keeps its seat 3 s for "Share again with sound".
+        boolean byLaptop = "stopped".equals(reason) || "receiver".equals(reason) || reason.startsWith("page-");
+        QueueManager.presenterEnded(this, session, !byLaptop);
         if (goHome && visible) {
             try {
                 startActivity(new Intent(this, MainActivity.class));
@@ -815,15 +1306,80 @@ public class CastActivity extends Activity {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
+    /** Line mode: Back twice within this time ends the current turn. */
+    private static final long DOUBLE_BACK_MS = 3000;
+    /** Line mode: OK held this long opens the line panel. */
+    private static final long LONG_OK_MS = 600;
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int k = event.getKeyCode();
-        if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+        boolean up = event.getAction() == KeyEvent.ACTION_UP;
+        boolean line = linePanel != null && QueueManager.lineMode(this);
+        boolean back = k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE;
+        boolean menu = k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO || k == KeyEvent.KEYCODE_GUIDE;
+        if (line && linePanel.isOpen()) {
+            if (back || menu) {
+                if (up) linePanel.close();
+                return true;
+            }
+            return super.dispatchKeyEvent(event); // the panel's buttons
+        }
+        if (back) {
             // Handled here so the page can never swallow it; acted on when the key is released.
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) end("back", true);
+            if (up && !event.isCanceled()) {
+                if (!line) {
+                    end("back", true);
+                } else if (now() - lastBackAt < DOUBLE_BACK_MS) {
+                    linePanel.hideHint();
+                    end("back", true);
+                } else {
+                    // Line mode: a second press ends the turn (one stray press does not cut a presenter off).
+                    lastBackAt = now();
+                    String who = linePanel.presenterName();
+                    linePanel.hint(who.isEmpty() ? "Press Back again to end this turn" : "Press Back again to end " + who + "'s turn",
+                            DOUBLE_BACK_MS);
+                }
+            }
             return true;
         }
+        // The guest question in the page keeps the remote (no panel while it is shown).
+        boolean guest = "approval".equals(liveState());
+        if (line && !guest && menu) {
+            if (up) linePanel.open();
+            return true;
+        }
+        if (line && !guest && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) {
+                    okDownAt = now();
+                    okLong = false;
+                } else if (!okLong && now() - okDownAt >= LONG_OK_MS) {
+                    okLong = true;
+                    linePanel.open();
+                }
+                return true;
+            }
+            if (up) {
+                if (!okLong && !event.isCanceled()) {
+                    // A short press: the page gets it as usual (unmute, buttons).
+                    super.dispatchKeyEvent(new KeyEvent(event.getDownTime(), event.getEventTime(), KeyEvent.ACTION_DOWN, k, 0));
+                    super.dispatchKeyEvent(event);
+                }
+                okLong = false;
+                return true;
+            }
+        }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        // Touch panels in line mode: a tap shows [Line (n)] [End turn] for 5 s, and still reaches the page.
+        if (linePanel != null && ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && QueueManager.lineMode(this)) {
+            linePanel.showTouchBar();
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
@@ -965,15 +1521,25 @@ public class CastActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (linePanel != null) linePanel.detach();
         ui.removeCallbacksAndMessages(null);
+        CrashLog.meetingEnded(this, meetingId, ending ? "closed" : "destroyed");
         releaseWeb();
         synchronized (LOCK) {
             if (current.get() == this) {
                 current = new WeakReference<>(null);
                 currentSession = "";
+                liveState = "";
+                liveOwner = "";
+                livePresenter = "";
+                LOCK.notifyAll();
             }
         }
-        if (!ending) DebugHooks.event("cast=closed reason=destroyed session=" + session);
+        if (!ending) {
+            DebugHooks.event("cast=closed reason=destroyed session=" + session);
+            RelayManager.meetingEnded(this);
+            QueueManager.presenterEnded(this, session, true);
+        }
         super.onDestroy();
     }
 }

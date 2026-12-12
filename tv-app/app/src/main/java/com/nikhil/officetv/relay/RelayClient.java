@@ -46,9 +46,13 @@ import javax.net.ssl.SSLSocketFactory;
  * The state is CONNECTED while any transport is, with a detail like "ntfy.sh + 2 of 3 brokers".
  * <p>
  * API for the app: {@link #start}, {@link #stop} (both return at once, safe on the main thread), {@link #state},
- * {@link #topic}, {@link #brokersConnected}, {@link #usesMqtt} and {@link #probeForOtherTv}, which blocks (call it on
- * a worker thread after {@link #start}) and tells whether another TV answers on this code's topic, i.e. whether a
- * new 4-digit code collides with a TV that is already using it.
+ * {@link #topic}, {@link #brokersConnected}, {@link #usesMqtt} and {@link #probe}, which blocks (call it on a worker
+ * thread after {@link #start}) and tells whether another TV answers on this code's topic, i.e. whether a 4-digit code
+ * collides with a TV that is already using it.
+ * <p>
+ * Two TVs on one code are also noticed without any extra message (Office TV 4.9+): an ack from another TV for a
+ * command this TV ran ({@link Handler#onConflict}). "ping" runs on its own thread, so a slow "cast start" never keeps
+ * this TV from answering another TV's check.
  */
 public final class RelayClient {
     public enum State { STOPPED, CONNECTING, CONNECTED, OFFLINE, RATE_LIMITED }
@@ -59,14 +63,53 @@ public final class RelayClient {
 
         /** Connection state changes, for the TV UI. detail may be null. Called from background threads. */
         void onState(State state, String detail);
+
+        /**
+         * Another TV answered a command that this TV ran too (its ack has an id this TV never sent): both have this
+         * code. Called once per command, from a background thread. why: a short description for the log.
+         */
+        void onConflict(String why);
     }
+
+    /**
+     * Office TV 4.9+ line mode: a Handler that also wants to know which key a command was sealed with (the TV code or
+     * one of the personal codes of {@link #setSlotCodes}) and how it came. RelayClient calls this instead of
+     * {@link Handler#onCommand(String, JSONObject)} when the handler implements it. Its ack is sealed with the same key.
+     */
+    public interface SlotHandler extends Handler {
+        JSONObject onCommand(String cmd, JSONObject args, Origin origin);
+    }
+
+    /** Where a command came from: the code whose key opened it (slot -1 = the TV code) and its transport. */
+    public static final class Origin {
+        public final int slot;
+        public final String code;
+        public final boolean viaMqtt;
+
+        public Origin(int slot, String code, boolean viaMqtt) {
+            this.slot = slot;
+            this.code = code;
+            this.viaMqtt = viaMqtt;
+        }
+
+        public boolean personal() {
+            return slot >= 0;
+        }
+    }
+
+    /** {@link #push} over ntfy: never (MQTT only), only when no broker is connected, or in addition to the brokers. */
+    public static final int NTFY_NEVER = 0, NTFY_IF_NO_BROKER = 1, NTFY_ALSO = 2;
+
+    /** Result of {@link #probe}: nobody answered, another TV answered, or the ping could not go out (check again). */
+    public enum Probe { FREE, TAKEN, UNKNOWN }
 
     /** Every envelope must be strictly shorter than this (ntfy turns bigger bodies into attachments). */
     public static final int MAX_ENVELOPE = 3900;
     public static final long FRESH_WINDOW_MS = 300000L;
 
     private static final long[] BACKOFF_S = {1, 2, 4, 8, 16, 30, 60};
-    private static final int SEEN_MAX = 256;
+    /** Ids remembered against replays (Office TV 4.9+: 1024, up to 10 laptops in a line send beats). */
+    static final int SEEN_MAX = 1024;
     private static final int MAX_LINE = 64 * 1024;
     private static final String UA = "OfficeTV-relay/1";
     private static final String ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -81,6 +124,8 @@ public final class RelayClient {
 
     /** Probe: how long to wait for a broker before a ping goes out over ntfy instead (ntfy costs daily quota). */
     static final long PROBE_GRACE_MS = 1500;
+    /** Probe: wait this long (from its start) for a second broker, so the ping reaches TVs on either of them. */
+    volatile long probeBrokersMs = 5000;
 
     // MQTT timings passed to the brokers at start(); package-private so JVM tests can shorten them.
     volatile long mqttBackoffUnitMs = 1000;
@@ -90,6 +135,10 @@ public final class RelayClient {
     private final String relay;
     private final URL relayUrl;
     private final RelayCrypto crypto;
+    /** The TV code (normalized). */
+    private final String code;
+    /** Line mode: the personal codes' keys, tried after the TV code's (index = slot). Replaced as a whole. */
+    private volatile Slot[] ring = new Slot[0];
     private final Handler handler;
     private final SSLSocketFactory ssl;
     /** MQTT broker URLs; empty for 10-symbol codes (ntfy only). */
@@ -102,6 +151,10 @@ public final class RelayClient {
     private Thread reader;
     private Thread lastReader;
     private ExecutorService exec;
+    /** "ping" only: answered even while a command (a "cast start" waits up to 10 s) keeps exec busy. */
+    private ExecutorService quick;
+    /** Every other command ("queue", 4.9+): never waits behind a blocking "cast start" (the fast lane). */
+    private ExecutorService fast;
     private HttpURLConnection streamConn;
     private TrackingFactory streamSockets;
 
@@ -126,6 +179,14 @@ public final class RelayClient {
     };
     /** Running probes: ping id -> answered by another TV. Guarded by itself. */
     private final Map<String, Boolean> probes = new HashMap<>();
+    /**
+     * Passive detection of another TV on this code: ids of commands this TV ran, of the acks it sent, and of commands
+     * another TV acked before this TV saw them (all guarded by {@link #ran}); conflicts are reported once per command.
+     */
+    private final Map<String, Boolean> ran = lru(SEEN_MAX);
+    private final Map<String, Boolean> ownAcks = lru(SEEN_MAX);
+    private final Map<String, Boolean> othersAcked = lru(SEEN_MAX);
+    private final Map<String, Boolean> conflicts = lru(64);
 
     /** Commands accepted by the reader (fresh, new, valid). For tests. */
     final AtomicInteger accepted = new AtomicInteger();
@@ -134,6 +195,19 @@ public final class RelayClient {
 
     /** Commands accepted from MQTT (a subset of accepted). For tests. */
     final AtomicInteger acceptedMqtt = new AtomicInteger();
+    /** Other TVs noticed by their acks (onConflict calls). For tests. */
+    final AtomicInteger conflictsSeen = new AtomicInteger();
+
+    private static Map<String, Boolean> lru(final int max) {
+        return new LinkedHashMap<String, Boolean>() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) {
+                return size() > max;
+            }
+        };
+    }
 
     /**
      * @param relayUrl relay base URL, e.g. https://ntfy.sh (null, empty or malformed -> default relay)
@@ -161,6 +235,7 @@ public final class RelayClient {
         this.relay = base;
         this.relayUrl = u;
         this.crypto = new RelayCrypto(code);
+        this.code = Pairing.normalize(code);
         this.handler = handler;
         this.ssl = sslOrNull;
         String n = Pairing.normalize(code);
@@ -178,6 +253,55 @@ public final class RelayClient {
         return crypto.topic();
     }
 
+    private static final class Slot {
+        final String code;
+        final RelayCrypto crypto;
+
+        Slot(String code) {
+            this.code = code;
+            this.crypto = new RelayCrypto(code);
+        }
+    }
+
+    /**
+     * Line mode (4.9+): the personal codes this TV answers besides its TV code (index = slot; null or "" = none). Each
+     * must belong to this TV code (same topic); others are ignored. Thread-safe; replaces the whole ring.
+     */
+    public void setSlotCodes(String[] codes) {
+        Slot[] old = ring;
+        Slot[] next = new Slot[codes == null ? 0 : codes.length];
+        for (int i = 0; i < next.length; i++) {
+            String c = Pairing.normalize(codes[i]);
+            if (c == null || !Pairing.isSlot(c) || code == null || !c.startsWith(code)) continue;
+            next[i] = i < old.length && old[i] != null && old[i].code.equals(c) ? old[i] : new Slot(c);
+        }
+        ring = next;
+    }
+
+    /** The personal codes in the ring (for tests). */
+    String[] slotCodes() {
+        Slot[] r = ring;
+        String[] out = new String[r.length];
+        for (int i = 0; i < r.length; i++) out[i] = r[i] == null ? null : r[i].code;
+        return out;
+    }
+
+    /** The crypto for a code of this TV (the TV code or one of its personal codes), or null. */
+    private RelayCrypto cryptoFor(String c) {
+        String n = Pairing.normalize(c);
+        if (n == null) return null;
+        if (n.equals(code)) return crypto;
+        if (!Pairing.isSlot(n) || code == null || !n.startsWith(code)) return null;
+        for (Slot sl : ring) if (sl != null && sl.code.equals(n)) return sl.crypto;
+        return new RelayCrypto(n); // a code that just left the ring (a last "removed" push)
+    }
+
+    /** Seals a plaintext with the key of a code of this TV (TV code or personal code); null if it is not one. */
+    public String sealFor(String c, String plaintext) {
+        RelayCrypto rc = cryptoFor(c);
+        return rc == null ? null : rc.seal(plaintext);
+    }
+
     /** The relay base URL in use (no trailing slash). */
     public String relayUrl() {
         return relay;
@@ -190,6 +314,19 @@ public final class RelayClient {
     /** True for 4-digit codes: the MQTT brokers are used next to ntfy. */
     public boolean usesMqtt() {
         return brokerUrls.length > 0;
+    }
+
+    /**
+     * Office TV 5.0 (SOS age checks): now by the ntfy server's clock when it is known (stream open/keepalive, or the
+     * Date header of a code check), else the TV's own clock.
+     */
+    public long serverNowMs() {
+        return System.currentTimeMillis() + (serverClockKnown ? serverOffsetMs : 0);
+    }
+
+    /** True once the ntfy server's clock is known (see {@link #serverNowMs}). */
+    public boolean serverClockKnown() {
+        return serverClockKnown;
     }
 
     /** MQTT brokers connected right now (0 for 10-symbol codes and while stopped). */
@@ -221,6 +358,16 @@ public final class RelayClient {
                 t.setDaemon(true);
                 return t;
             });
+            quick = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "otv-relay-ping-" + g);
+                t.setDaemon(true);
+                return t;
+            });
+            fast = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "otv-relay-fast-" + g);
+                t.setDaemon(true);
+                return t;
+            });
             if (brokerUrls.length > 0) {
                 brokers = new MqttBrokers(brokerUrls, MqttBrokers.TOPIC_PREFIX + topic(), ssl != null ? ssl
                         : HttpsURLConnection.getDefaultSSLSocketFactory(), new MqttBrokers.Listener() {
@@ -248,9 +395,18 @@ public final class RelayClient {
 
     /** Stops reading and drops queued commands. Returns at once; the stream is closed on a helper thread. */
     public void stop() {
+        stopAfter(null, false);
+    }
+
+    /**
+     * Like {@link #stop}, but these already sealed envelopes (last pushes, e.g. "removed" to every laptop in the line
+     * before the TV code changes) still go out first, on a helper thread, to every connected broker (and over ntfy when
+     * none is connected and ntfyIfNoBroker). Commands are no longer handled from the moment this is called.
+     */
+    public void stopAfter(final List<String> lastEnvelopes, final boolean ntfyIfNoBroker) {
         HttpURLConnection conn;
         TrackingFactory socks;
-        ExecutorService ex;
+        ExecutorService ex, q, f;
         MqttBrokers b;
         int g;
         synchronized (lock) {
@@ -263,12 +419,37 @@ public final class RelayClient {
             streamSockets = null;
             ex = exec;
             exec = null;
+            q = quick;
+            quick = null;
+            f = fast;
+            fast = null;
             reader = null;
             b = brokers;
             brokers = null;
             lock.notifyAll();
         }
         if (ex != null) ex.shutdownNow();
+        if (q != null) q.shutdownNow();
+        if (f != null) f.shutdownNow();
+        if (lastEnvelopes != null && !lastEnvelopes.isEmpty()) {
+            final MqttBrokers last = b;
+            final boolean ntfyUp = streamOpen && ntfyState == State.CONNECTED;
+            Thread t = new Thread(() -> {
+                for (String env : lastEnvelopes) {
+                    int n = last == null ? 0 : last.publish(env);
+                    if (n == 0 && ntfyIfNoBroker && ntfyUp) {
+                        try {
+                            post(relay + "/" + topic() + "?firebase=no&cache=no", env);
+                        } catch (IOException | RuntimeException ignored) {
+                        }
+                    }
+                }
+                if (last != null) last.stop();
+            }, "otv-relay-last");
+            t.setDaemon(true);
+            t.start();
+            b = null;
+        }
         if (b != null) b.stop();
         closeAsync(conn, socks);
         streamOpen = false;
@@ -470,13 +651,16 @@ public final class RelayClient {
         if (!"message".equals(event)) return;
 
         String eventId = ev.optString("id", "");
-        JSONObject msg = decode(ev.optString("message", ""));
+        int[] slot = {-1};
+        JSONObject msg = decode(ev.optString("message", ""), slot);
         String dir = msg == null ? "" : msg.optString("dir", "");
-        // Our own acks and probes are sent with cache=no, so their ids are useless for ?since=.
-        if (!"t2c".equals(dir) && !isProbe(msg) && !eventId.isEmpty() && eventId.length() <= 64) lastId = eventId;
+        // Our own acks, pushes (t2l, 4.9+) and probes are sent with cache=no, so their ids are useless for ?since=.
+        if (!"t2c".equals(dir) && !"t2l".equals(dir) && !isProbe(msg) && !eventId.isEmpty() && eventId.length() <= 64) {
+            lastId = eventId;
+        }
         if (msg == null || msg.optInt("v", 0) != 1) return;
         if ("t2c".equals(dir)) {
-            probeAnswered(msg);
+            onAck(msg, "ntfy");
             return;
         }
         if (!"c2t".equals(dir)) return;
@@ -490,7 +674,8 @@ public final class RelayClient {
         if (!markSeen(id)) return;
         JSONObject args = msg.optJSONObject("args");
         accepted.incrementAndGet();
-        submit(g, id, cmd, args != null ? args : new JSONObject(), false);
+        ranCommand(id);
+        submit(g, id, cmd, args != null ? args : new JSONObject(), origin(slot[0], false));
     }
 
     /**
@@ -500,11 +685,12 @@ public final class RelayClient {
      */
     private void onMqttMessage(int g, String envelope) {
         if (!alive(g) || envelope == null || !envelope.startsWith(RelayCrypto.PREFIX)) return;
-        JSONObject msg = decode(envelope);
+        int[] slot = {-1};
+        JSONObject msg = decode(envelope, slot);
         if (msg == null || msg.optInt("v", 0) != 1) return;
         String dir = msg.optString("dir", "");
         if ("t2c".equals(dir)) {
-            probeAnswered(msg);
+            onAck(msg, "mqtt");
             return;
         }
         if (!"c2t".equals(dir)) return;
@@ -513,16 +699,71 @@ public final class RelayClient {
         if (id.isEmpty() || id.length() > 64 || cmd.isEmpty()) return;
         long ts = msg.optLong("ts", 0);
         if (ts <= 0) return;
-        if (serverClockKnown && !isFresh(ts, 0, System.currentTimeMillis() + serverOffsetMs)) return;
+        // A "ping" is answered even when its time is off: it changes nothing, and another TV's check must reach this TV
+        // although that TV's clock is wrong (MQTT keeps no history, so this is never an old copy).
+        if (serverClockKnown && !isFresh(ts, 0, System.currentTimeMillis() + serverOffsetMs) && !"ping".equals(cmd)) return;
         if (!markSeen(id)) return;
         JSONObject args = msg.optJSONObject("args");
         accepted.incrementAndGet();
         acceptedMqtt.incrementAndGet();
-        submit(g, id, cmd, args != null ? args : new JSONObject(), true);
+        ranCommand(id);
+        submit(g, id, cmd, args != null ? args : new JSONObject(), origin(slot[0], true));
     }
 
-    private JSONObject decode(String body) {
+    // ---------------------------------------------------------------- another TV on this code (passive)
+
+    /** This TV accepted command id: an ack from another TV for it means two TVs have this code. */
+    private void ranCommand(String id) {
+        boolean other;
+        synchronized (ran) {
+            ran.put(id, Boolean.TRUE);
+            other = othersAcked.remove(id) != null;
+        }
+        if (other) conflict(id, "another TV answered command " + id + " first");
+    }
+
+    /**
+     * A t2c ack on this topic: an answer to one of this TV's probes, an echo of this TV's own ack, or another TV's
+     * ack. Another TV's ack for a command this TV ran (or runs a moment later) means both have this code.
+     */
+    private void onAck(JSONObject ack, String via) {
+        probeAnswered(ack);
+        String re = ack.optString("re", "");
+        String id = ack.optString("id", "");
+        if (re.isEmpty() || id.isEmpty() || isProbeId(re)) return;
+        boolean ours;
+        synchronized (ran) {
+            if (ownAcks.containsKey(id)) return;
+            ours = ran.containsKey(re);
+            if (!ours) othersAcked.put(re, Boolean.TRUE);
+        }
+        if (ours) conflict(re, "another TV answered command " + re + " (" + via + ")");
+    }
+
+    private void conflict(String re, String why) {
+        synchronized (ran) {
+            if (conflicts.put(re, Boolean.TRUE) != null) return;
+        }
+        conflictsSeen.incrementAndGet();
+        try {
+            handler.onConflict(why);
+        } catch (Throwable ignored) {
+            // App callbacks must never break the client.
+        }
+    }
+
+    /** Opens an envelope with the TV code's key, then the personal codes' keys; slot[0] = the key's slot (-1 = TV code). */
+    private JSONObject decode(String body, int[] slot) {
         String plain = crypto.open(body);
+        slot[0] = -1;
+        if (plain == null && body != null && body.startsWith(RelayCrypto.PREFIX)) {
+            Slot[] r = ring;
+            for (int i = 0; i < r.length && plain == null; i++) {
+                if (r[i] == null) continue;
+                plain = r[i].crypto.open(body);
+                if (plain != null) slot[0] = i;
+            }
+        }
         if (plain == null) return null;
         try {
             return new JSONObject(plain);
@@ -549,31 +790,46 @@ public final class RelayClient {
 
     // ---------------------------------------------------------------- commands and acks
 
-    private void submit(final int g, final String id, final String cmd, final JSONObject args, final boolean viaMqtt) {
+    private Origin origin(int slot, boolean viaMqtt) {
+        Slot[] r = ring;
+        String c = slot >= 0 && slot < r.length && r[slot] != null ? r[slot].code : code;
+        return new Origin(slot >= 0 && c != null && !c.equals(code) ? slot : -1, c, viaMqtt);
+    }
+
+    /** Lanes: "cast" (may block for seconds) on its own thread, "ping" on its own, every other command on the fast lane. */
+    private void submit(final int g, final String id, final String cmd, final JSONObject args, final Origin from) {
         ExecutorService ex;
         synchronized (lock) {
-            ex = alive(g) ? exec : null;
+            ex = !alive(g) ? null : "ping".equals(cmd) ? quick : "cast".equals(cmd) ? exec : fast;
         }
         if (ex == null) return;
         try {
-            ex.execute(() -> runCommand(g, id, cmd, args, viaMqtt));
+            ex.execute(() -> runCommand(g, id, cmd, args, from));
         } catch (RejectedExecutionException ignored) {
             // Stopped meanwhile.
         }
     }
 
     /** Runs a command; the ack goes back the way the command came (MQTT: every connected broker, else ntfy). */
-    private void runCommand(int g, String id, String cmd, JSONObject args, boolean viaMqtt) {
+    private void runCommand(int g, String id, String cmd, JSONObject args, Origin from) {
+        boolean viaMqtt = from.viaMqtt;
         try {
             JSONObject result;
             try {
-                result = handler.onCommand(cmd, args);
+                result = handler instanceof SlotHandler ? ((SlotHandler) handler).onCommand(cmd, args, from)
+                        : handler.onCommand(cmd, args);
             } catch (Throwable t) {
                 result = result(false, "Something went wrong on the TV: " + t);
             }
             if (result == null) result = result(false, "The TV did not respond.");
             if (!alive(g)) return;
-            for (String env : buildAcks(crypto, id, result, System.currentTimeMillis())) {
+            String ackId = newId();
+            synchronized (ran) {
+                ownAcks.put(ackId, Boolean.TRUE); // before it goes out: the brokers echo it back at once
+            }
+            RelayCrypto rc = from.personal() ? cryptoFor(from.code) : crypto;
+            if (rc == null) rc = crypto;
+            for (String env : buildAcks(rc, id, result, System.currentTimeMillis(), ackId)) {
                 if (!alive(g)) return;
                 if (viaMqtt && publishMqtt(g, env) > 0) continue;
                 postAck(g, env);
@@ -582,6 +838,60 @@ public final class RelayClient {
             // Never let one command kill the executor thread.
         }
     }
+
+    /**
+     * Office TV 4.9+: a push from the TV to one laptop (dir "t2l", PROTOCOL.md section 11), sealed with that laptop's
+     * personal code (or the TV code). Goes to every connected broker; over ntfy (cache=no) per ntfyPolicy
+     * ({@link #NTFY_NEVER}, {@link #NTFY_IF_NO_BROKER}, {@link #NTFY_ALSO}). Blocks on the network (call it off the main
+     * thread). Returns the number of transports it went to (0 = not sent).
+     */
+    public int push(String toCode, JSONObject body, int ntfyPolicy) {
+        int g;
+        synchronized (lock) {
+            if (!running) return 0;
+            g = generation;
+        }
+        String env = sealPush(toCode, body);
+        if (env == null) return 0;
+        int n = publishMqtt(g, env);
+        boolean ntfy = ntfyPolicy == NTFY_ALSO || (ntfyPolicy == NTFY_IF_NO_BROKER && n == 0);
+        if (ntfy && ntfyState != State.RATE_LIMITED && postAck(g, env)) n++;
+        pushes.incrementAndGet();
+        return n;
+    }
+
+    /**
+     * The envelope of a t2l push: body (ticket, q, ...) plus v, dir "t2l", a new id and ts (by the ntfy server's clock
+     * when known, so a TV with a wrong clock is still fresh for the laptop), sealed with toCode's key. Null if toCode
+     * is not a code of this TV or the envelope would be too big.
+     */
+    public String sealPush(String toCode, JSONObject body) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("v", 1);
+            o.put("dir", "t2l");
+            o.put("id", newId());
+            o.put("ts", System.currentTimeMillis() + (serverClockKnown ? serverOffsetMs : 0));
+            java.util.Iterator<String> it = body.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (!o.has(k)) o.put(k, body.get(k));
+            }
+            String plain = o.toString();
+            if (RelayCrypto.envelopeLength(plain.getBytes(Pairing.UTF8).length) >= MAX_ENVELOPE) return null;
+            return sealFor(toCode, plain);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** The ntfy message id the next subscription resumes from (for tests). */
+    String lastIdForTest() {
+        return lastId;
+    }
+
+    /** Pushes sent (for tests). */
+    final AtomicInteger pushes = new AtomicInteger();
 
     /** Publishes to every connected broker of generation g; returns how many it went to. */
     private int publishMqtt(int g, String envelope) {
@@ -620,18 +930,33 @@ public final class RelayClient {
     // ---------------------------------------------------------------- probe
 
     /**
-     * Does another TV use this code right now? Publishes a c2t "ping" with a fresh id on this TV's own topic (to
-     * every connected broker, or over ntfy when no broker came up within {@link #PROBE_GRACE_MS}) and waits up to
-     * timeoutMs for an ack of that id. This TV never answers its own ping (its id is marked as seen first), so any
-     * ack comes from another TV: a 4-digit code collision. Returns false when nobody answered, when nothing
-     * could be sent (no transport connected within timeoutMs, ntfy refused it), when stopped meanwhile and when
-     * interrupted. Blocks for up to about 2 * timeoutMs: call it from a worker thread, after {@link #start}.
+     * Does another TV use this code right now? Like {@link #probe}(timeoutMs, true): true only when another TV
+     * answered.
      */
     public boolean probeForOtherTv(long timeoutMs) {
+        return probe(timeoutMs, true) == Probe.TAKEN;
+    }
+
+    /**
+     * Does another TV use this code right now? Publishes a c2t "ping" with a fresh id on this TV's own topic and waits
+     * up to answerMs for an ack of that id. This TV never answers its own ping (its id is marked as seen first), so any
+     * ack comes from another TV: {@link Probe#TAKEN}.
+     * <p>
+     * The ping goes to every connected broker, after waiting up to probeBrokersMs (5 s) for a second one (a TV
+     * that holds the code may be connected to other brokers than this one). ntfyToo: over ntfy when no broker is up
+     * (the first check after a start or a new code; ntfy's daily quota is shared by the whole office, so regular checks
+     * never use it). Without the ntfy server's clock, its Date header is read first (no quota), so a TV with a wrong
+     * clock still sends a time that other TVs accept.
+     * <p>
+     * {@link Probe#UNKNOWN} when the ping could not go out (nothing connected, ntfy refused it), when stopped meanwhile
+     * and when interrupted: not "free", check again soon. Blocks for up to about probeBrokersMs + answerMs: call it
+     * from a worker thread, after {@link #start}.
+     */
+    public Probe probe(long answerMs, boolean ntfyToo) {
         int g;
         MqttBrokers b;
         synchronized (lock) {
-            if (!running) return false;
+            if (!running) return Probe.UNKNOWN;
             g = generation;
             b = brokers;
         }
@@ -642,15 +967,19 @@ public final class RelayClient {
             probes.put(id, Boolean.FALSE);
         }
         try {
-            // A transport: a broker, or ntfy once the brokers had a moment (every ntfy message costs daily quota).
-            long end = start + timeoutMs;
+            // Transports: two brokers (or all there are), or what is up after probeBrokersMs; ntfy alone (when
+            // allowed) once the brokers had PROBE_GRACE_MS.
+            int want = b == null ? 0 : Math.min(2, b.size());
             while (true) {
-                if (!alive(g)) return false;
-                long now = System.currentTimeMillis();
-                if (b != null && b.connectedCount() > 0) break;
-                if (streamOpen && (b == null || now - start >= Math.min(PROBE_GRACE_MS, timeoutMs))) break;
-                if (now >= end || !waitProbe(id, Math.min(50, end - now))) return false;
+                if (!alive(g)) return Probe.UNKNOWN;
+                long waited = System.currentTimeMillis() - start;
+                int n = b == null ? 0 : b.connectedCount();
+                if (b != null && n >= want) break;
+                if (waited >= probeBrokersMs) break; // whatever is up now (nothing: see below)
+                if (ntfyToo && n == 0 && streamOpen && (b == null || waited >= PROBE_GRACE_MS)) break;
+                if (!waitProbe(id, 50)) return Probe.UNKNOWN;
             }
+            if (!serverClockKnown) readServerClock();
             JSONObject o = new JSONObject();
             o.put("v", 1);
             o.put("dir", "c2t");
@@ -660,30 +989,63 @@ public final class RelayClient {
             o.put("cmd", "ping");
             o.put("args", new JSONObject());
             String env = crypto.seal(o.toString());
-            boolean sent = b != null && b.publish(env) > 0;
-            if (!sent) {
+            int mqtt = b == null ? 0 : b.publish(env);
+            boolean ntfy = false;
+            if (mqtt == 0 && ntfyToo && ntfyState != State.RATE_LIMITED) {
                 int code;
                 try {
                     code = post(relay + "/" + topic() + "?firebase=no&cache=no", env);
                 } catch (IOException e) {
                     code = 0;
                 }
-                if (code < 200 || code >= 300) return false;
+                ntfy = code >= 200 && code < 300;
             }
-            long answerBy = System.currentTimeMillis() + timeoutMs;
+            if (mqtt == 0 && !ntfy) return Probe.UNKNOWN;
+            long answerBy = System.currentTimeMillis() + answerMs;
             while (alive(g)) {
                 synchronized (probes) {
-                    if (Boolean.TRUE.equals(probes.get(id))) return true;
+                    if (Boolean.TRUE.equals(probes.get(id))) return Probe.TAKEN;
                 }
                 long left = answerBy - System.currentTimeMillis();
-                if (left <= 0 || !waitProbe(id, Math.min(100, left))) return false;
+                if (left <= 0) return Probe.FREE;
+                if (!waitProbe(id, Math.min(100, left))) return Probe.UNKNOWN;
             }
-            return false;
+            return Probe.UNKNOWN;
         } catch (JSONException e) {
-            return false;
+            return Probe.UNKNOWN;
         } finally {
             synchronized (probes) {
                 probes.remove(id);
+            }
+        }
+    }
+
+    /** The ntfy server's clock from the Date header of a HEAD of the relay's root (no topic, no quota). */
+    private void readServerClock() {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(relay + "/").openConnection();
+            if (ssl != null && c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(ssl);
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(3000);
+            c.setUseCaches(false);
+            c.setRequestMethod("HEAD");
+            c.setRequestProperty("User-Agent", UA);
+            c.getResponseCode();
+            long date = c.getHeaderFieldDate("Date", 0);
+            // The stream's own open/keepalive time wins if it came meanwhile (it is more precise).
+            if (date > 0 && !serverClockKnown) {
+                serverOffsetMs = date + 500 - System.currentTimeMillis(); // Date has whole seconds
+                serverClockKnown = true;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // No clock: the ping goes with the TV's own time.
+        } finally {
+            if (c != null) {
+                try {
+                    c.disconnect();
+                } catch (Throwable ignored) {
+                }
             }
         }
     }
@@ -703,9 +1065,12 @@ public final class RelayClient {
     }
 
     private boolean isProbe(JSONObject msg) {
-        if (msg == null) return false;
+        return msg != null && isProbeId(msg.optString("id", ""));
+    }
+
+    private boolean isProbeId(String id) {
         synchronized (probes) {
-            return probes.containsKey(msg.optString("id", ""));
+            return probes.containsKey(id);
         }
     }
 
@@ -769,24 +1134,30 @@ public final class RelayClient {
      * Returns a list so the protocol's part/parts can grow again without changing callers.
      */
     static List<String> buildAcks(RelayCrypto crypto, String re, JSONObject result, long now) {
+        return buildAcks(crypto, re, result, now, newId());
+    }
+
+    /** ackId: the ack's own id (the client remembers it, to tell its own acks from another TV's). */
+    static List<String> buildAcks(RelayCrypto crypto, String re, JSONObject result, long now, String ackId) {
         boolean ok = result.optBoolean("ok", false);
         String msg = result.isNull("msg") ? "" : result.optString("msg", "");
         JSONObject data = result.optJSONObject("data");
         if (data == null) data = new JSONObject();
         try {
-            JSONObject one = ack(re, now, ok, msg, data);
+            JSONObject one = ack(re, now, ok, msg, data, ackId);
             if (envLength(one) < MAX_ENVELOPE) return Collections.singletonList(crypto.seal(one.toString()));
-            return Collections.singletonList(crypto.seal(shrink(re, now, ok, msg).toString()));
+            return Collections.singletonList(crypto.seal(shrink(re, now, ok, msg, ackId).toString()));
         } catch (JSONException e) {
             return Collections.singletonList(crypto.seal(result(ok, msg).toString()));
         }
     }
 
-    private static JSONObject ack(String re, long now, boolean ok, String msg, JSONObject data) throws JSONException {
+    private static JSONObject ack(String re, long now, boolean ok, String msg, JSONObject data, String ackId)
+            throws JSONException {
         JSONObject o = new JSONObject();
         o.put("v", 1);
         o.put("dir", "t2c");
-        o.put("id", newId());
+        o.put("id", ackId);
         o.put("re", re);
         o.put("ts", now);
         o.put("ok", ok);
@@ -802,9 +1173,9 @@ public final class RelayClient {
     }
 
     /** Oversized ack: drop data, then trim msg until the envelope fits. */
-    private static JSONObject shrink(String re, long now, boolean ok, String msg) throws JSONException {
+    private static JSONObject shrink(String re, long now, boolean ok, String msg, String ackId) throws JSONException {
         for (int n = msg.length(); ; n = n * 3 / 4) {
-            JSONObject o = ack(re, now, ok, cut(msg, n), new JSONObject());
+            JSONObject o = ack(re, now, ok, cut(msg, n), new JSONObject(), ackId);
             if (envLength(o) < MAX_ENVELOPE || n == 0) return o;
         }
     }
