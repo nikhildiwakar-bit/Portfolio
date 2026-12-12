@@ -19,3 +19,4 @@ import './syntax-guard.test.mjs';
 import './personal-codes.test.mjs';
 import './sos-keys.test.mjs';
 import './presenter.test.mjs';
+import './phone-options.test.mjs';

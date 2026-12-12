@@ -245,6 +245,8 @@ final class Commands implements RelayClient.SlotHandler {
         o.put("sos", SosManager.status());
         // 5.1+ (additive): who shares on this TV right now (the name only, never the e-mail), "" if nobody or unknown.
         o.put("presenter", presenterStatus());
+        // 5.2+ (additive): the TV has a built-in Google Cast receiver, and its name in the phone's Cast list.
+        BuiltInCast.putStatus(o, c);
         putProblems(o, c);
         lineStatus(c, o, features);
         return o;

@@ -174,6 +174,55 @@ test('works without localStorage', async () => {
     await page.done();
 });
 
+// Office TV 5.2: phones share without an app through the TV's built-in Google Cast (QR link cast=1&castName=...).
+test('phone page: the first option is the phone\'s built-in Cast with the TV\'s Cast name; the app is second', async () => {
+    const key = 'A'.repeat(43);
+    const app = '#h=192.168.1.20&p=47300&k=' + key + '&n=Board%20Room&c=4821';
+    // Like Chrome on Android and Safari on iPhone: no screen capture from a web page.
+    const noCapture = () => { if (navigator.mediaDevices) navigator.mediaDevices.getDisplayMedia = undefined; };
+    let page = await open({ viewport: { width: 390, height: 844 }, mobile: true, init: [noCapture] });
+    await page.goto(E.web.url + '/tv/phone.html' + app + '&cast=1&castName=BRAVIA%204K%20VH2');
+    assert.ok(await page.isVisible('#noApp'), 'share without an app ' + JSON.stringify(await page.evaluate(() => window.__otvPhoneView)));
+    assert.equal(await text(page, '#noApp h1'), 'Share without an app');
+    assert.equal(await text(page, '#castName'), 'BRAVIA 4K VH2', 'the TV\'s Cast name, big');
+    assert.equal(await page.getAttribute('#castBtn', 'href'), 'intent:#Intent;action=android.settings.CAST_SETTINGS;end');
+    assert.match(await text(page, '#noApp ol'), /Quick Settings[\s\S]*Cast[\s\S]*Screen cast[\s\S]*Smart View[\s\S]*Screen mirroring \(Samsung\)[\s\S]*BRAVIA 4K VH2/);
+    assert.equal(await page.$$eval('#noApp [lang="hi"]', l => l.length), 1, 'one Hindi line');
+    assert.ok(await page.isVisible('#open'), 'second: the Office TV app');
+    assert.equal(await text(page, '#open h1'), 'Or use the Office TV app');
+    assert.match(await page.getAttribute('#openBtn', 'href'), /^intent:\/\/connect\?h=192\.168\.1\.20&p=47300&k=A{43}&n=Board%20Room#Intent;scheme=officetvphone;package=com\.nikhil\.officetv;S\.browser_fallback_url=[^;]*install%3D1%23n%3DBoard%2520Room%26cast%3D1%26castName%3DBRAVIA%25204K%2520VH2;end$/);
+    assert.ok(await page.isVisible('#install'));
+    const order = await page.$$eval('section.card:not([hidden])', l => l.map(e => e.id));
+    assert.deepEqual(order, ['noApp', 'open', 'install'], 'no-app option first');
+    assert.equal(await page.evaluate(() => location.hash), '', 'TV details removed from the address bar');
+    await sleep(400);
+    assert.match(page.url(), /\/tv\/phone\.html$/, 'the app is not opened by itself');
+    // This browser cannot open Android's Cast settings: after 1.5 s the page points to the manual steps.
+    await page.click('#castBtn');
+    await until(async () => /did not open its Cast settings/.test(await text(page, '#castStatus')), 5000, 'fallback to the steps');
+    assert.match(page.url(), /\/tv\/phone\.html$/);
+    await assertLayout(page, 'phone page cast 390');
+    await page.screenshot({ path: join(SHOTS, 'phone-cast-390.png'), fullPage: true });
+    await page.done([/intent:|scheme/i]);
+
+    // A TV without built-in Cast: say the app is needed (no TV address here, so nothing opens by itself).
+    page = await open({ viewport: { width: 360, height: 800 }, mobile: true, init: [noCapture] });
+    await page.goto(E.web.url + '/tv/phone.html?install=1#n=Lab&cast=0');
+    assert.ok(await page.isVisible('#noCast'));
+    assert.equal(await text(page, '#noCast h1'), 'This TV needs the Office TV app');
+    assert.ok(await page.isHidden('#noApp') && await page.isHidden('#castAlt') && await page.isVisible('#install'));
+    await page.done();
+
+    // iPhone: Screen Mirroring (AirPlay) steps, only on TVs that support AirPlay; the app is Android only.
+    const iphone = () => Object.defineProperty(navigator, 'userAgent', {
+        get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
+    page = await open({ viewport: { width: 390, height: 844 }, mobile: true, init: [noCapture, iphone] });
+    await page.goto(E.web.url + '/tv/phone.html' + app + '&cast=1&castName=Board%20Room');
+    assert.ok(await page.isVisible('#noAppIos') && await page.isVisible('#ios') && await page.isHidden('#noApp'));
+    assert.match(await text(page, '#noAppIos'), /Screen Mirroring[\s\S]*only if the TV supports AirPlay[\s\S]*Board Room/);
+    await page.done();
+});
+
 test('page text is English only', async () => {
     const all = [];
     let page = await open({ init: [RECORD_DISPLAY, FAST] });
@@ -192,13 +241,20 @@ test('page text is English only', async () => {
     await page.goto(E.web.url + '/tv/phone.html');
     all.push(await pageText(page));
     await page.done();
-    const visible = all.join('\n');
+    const visible = all.join('\n').replace(/^.*[\u0900-\u097F].*$/gm, ''); // the phone page's one Hindi line
     assert.doesNotMatch(visible, HINGLISH);
     assert.doesNotMatch(visible, /[^\x00-\x7F…·“”‘’→–—]/, 'only English characters');
     // Every string literal in the scripts, including messages not shown in this test.
     for (const f of ['tv/app.js', 'tv/cast.js', 'tv/otv.js', 'tv/stats.js', 'tv/steady.js', 'tv/tick.js', 'tv/receive.js', 'tv/receive.html',
-        'tv/index.html', 'tv/phone.js', 'tv/phone.html']) {
-        const src = readFileSync(join(REPO, f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+        'tv/index.html', 'tv/phone.js', 'tv/phone-options.js', 'tv/phone.html']) {
+        let src = readFileSync(join(REPO, f), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+        if (f === 'tv/phone.html') {
+            // Office TV 5.2: the phone page has exactly one Hindi line, marked lang="hi" (the owner asked for it).
+            const hi = src.match(/<p lang="hi"[^>]*>[^<]*<\/p>/g) || [];
+            assert.equal(hi.length, 1, 'phone.html has one Hindi line');
+            assert.match(hi[0], /[\u0900-\u097F]/, 'the Hindi line is in Devanagari');
+            src = src.replace(hi[0], '');
+        }
         const strings = (src.match(/'(?:[^'\\\n]|\\.)*'|>[^<>{}]+</g) || []).join('\n');
         assert.doesNotMatch(strings, HINGLISH, f + ' is English');
         assert.doesNotMatch(strings, /[^\x00-\x7F…·“”‘’→–—]/, f + ' has only English characters');

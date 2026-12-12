@@ -159,6 +159,8 @@ Status object:
 | `problems7d` | 4.9+: number of problems in the last 7 days (int). The details are on the TV's Problem report. |
 | `sos` | 5.0+: `"active"` while an earthquake SOS or drill is on the TV (§12), else `""`. `features` lists `"sos"`. |
 | `presenter` | 5.1+: the name of who is sharing right now (§13): the laptop's presenter while a cast screen is open, else the mirroring phone's name, else `""`. The name only, never the e-mail. |
+| `castReceiver` | 5.2+: the TV has a built-in Google Cast receiver (`com.google.android.apps.mediashell` installed and enabled), so phones can share with their own Cast, without any app (§10). |
+| `castName` | 5.2+: the TV's name in the phones' Cast list (Settings.Global `device_name`, else Settings.Secure `bluetooth_name`, else the model; at most 40 chars), `""` when `castReceiver` is false. |
 
 Both fields are additive: older websites ignore them, older apps never send them. They never contain the TV code,
 the phone secret or session ids.
@@ -406,6 +408,14 @@ MirrorProtocol.java` (pure Java, shared by both roles and by `tests/jvm/mirror/M
 `k` is the TV's random 32-byte phone secret, base64url without padding (43 chars); it is replaced together
 with the TV code (**New TV code**), which also ends a running phone session. The phone app handles that https
 link and `officetvphone://connect?h=…&p=…&k=…&n=…` (the website's fallback deep link) in `PhoneSendActivity`.
+
+3.4+ appends `&c=<TV code>`; 5.2+ also appends `&cast=1|0` (the TV has a built-in Google Cast receiver) and, with
+`cast=1`, `&castName=<the TV's name in the phone's Cast list, URL-encoded, at most 40 chars>`. Both are optional:
+`PhoneSendActivity` and older phone pages ignore them. With `cast=1` the phone page offers the phone's own Cast
+first (Quick Settings → Cast / Screen cast / Smart View → castName, or the button
+`intent:#Intent;action=android.settings.CAST_SETTINGS;end`); that stream goes to the TV's Cast receiver, not to
+Office TV. The app's install fallback (`browser_fallback_url`) is `phone.html?install=1#n=…&cast=…&castName=…` (never
+the address or secret).
 
 **Transport:** one TCP connection from the phone to the TV, port 47300 (47301–47309 if taken), TCP_NODELAY.
 

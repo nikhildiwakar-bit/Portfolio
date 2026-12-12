@@ -105,6 +105,8 @@ public class MainActivity extends Activity {
     private View phoneCard;
     private ImageView phoneQr;
     private TextView phoneAddr;
+    private TextView phoneCast;
+    private TextView phoneHint;
     private String phoneLinkShown;
     /** Office TV 4.9: "restarted after a problem" banner, the "Last problem" line and the Problem report button. */
     private TextView restartBanner, problemLine;
@@ -477,10 +479,13 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    /** Share an Android phone: the QR code (TV address + phone secret) and one line of instructions. */
+    /**
+     * Share a phone: the QR code (TV address + phone secret + TV code + built-in Cast name) and the instructions.
+     * Office TV 5.2: with a built-in Google Cast receiver, phones share without any app (Quick Settings, Cast).
+     */
     private View phoneCard() {
         LinearLayout c = cardBox(22, 18);
-        c.addView(eyebrow("SHARE AN ANDROID PHONE"), fill(0, 0, 0, ui.dp(10)));
+        c.addView(eyebrow("SHARE A PHONE"), fill(0, 0, 0, ui.dp(10)));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -488,15 +493,20 @@ public class MainActivity extends Activity {
         phoneQr.setScaleType(ImageView.ScaleType.FIT_CENTER);
         phoneQr.setBackground(ui.rounded(0xFFFFFFFF, 0xFFFFFFFF, 8, 0));
         phoneQr.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        int q = ui.dp(128);
+        int q = ui.dp(140); // 5.2: a little bigger for the longer link (cast, castName)
         LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(q, q);
         qlp.setMargins(0, 0, ui.dp(18), 0);
         row.addView(phoneQr, qlp);
         LinearLayout texts = vbox();
-        // Office TV 5.0: phone browsers cannot capture the phone screen, so say plainly that the app is needed.
-        texts.addView(ui.text("Android phone: install the Office TV app (the same app as this TV), scan this code with "
-                + "the phone camera, then tap Start now. A phone's web browser cannot share the screen.",
-                15, UiKit.FG, false), fill(0, 0, 0, ui.dp(8)));
+        // Office TV 5.2: a phone's web browser cannot capture the screen, but the phone's own Cast can (no app) when
+        // the TV has Google Cast built in; else the Office TV app is needed. refreshPhone fills in the TV's Cast name.
+        phoneCast = ui.text(BuiltInCast.homeLine(false, ""), 15, UiKit.FG, true);
+        texts.addView(phoneCast, fill(0, 0, 0, ui.dp(6)));
+        phoneHint = ui.text("", 13, UiKit.MUTED, false);
+        phoneHint.setVisibility(View.GONE);
+        texts.addView(phoneHint, fill(0, 0, 0, ui.dp(6)));
+        texts.addView(ui.text("Or scan this code with the phone camera: it shows the steps, or opens the Office TV app.",
+                14, UiKit.FG, false), fill(0, 0, 0, ui.dp(8)));
         phoneAddr = ui.text("", 13, UiKit.MUTED, false);
         texts.addView(phoneAddr, fill(0, 0, 0, 0));
         row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -508,6 +518,13 @@ public class MainActivity extends Activity {
     private void refreshPhone() {
         String ip = Qr.lanAddress();
         int port = PhoneServer.port();
+        BuiltInCast.Info castInfo = BuiltInCast.info(this);
+        boolean cast = castInfo.cast;
+        String castName = castInfo.name;
+        put(phoneCast, BuiltInCast.homeLine(cast, castName));
+        String hint = BuiltInCast.renameHint(cast, castName, Prefs.tvName(this));
+        put(phoneHint, hint == null ? "" : hint);
+        phoneHint.setVisibility(hint == null ? View.GONE : View.VISIBLE);
         if (ip == null || port == 0) {
             phoneLinkShown = null;
             phoneQr.setImageDrawable(null);
@@ -516,7 +533,8 @@ public class MainActivity extends Activity {
                     : "Getting ready…");
             return;
         }
-        String link = Qr.phoneLink(ip, port, Prefs.phoneSecret(this), Prefs.tvName(this), Prefs.pairCode(this));
+        String link = Qr.phoneLink(ip, port, Prefs.phoneSecret(this), Prefs.tvName(this), Prefs.pairCode(this),
+                cast, castName);
         if (!link.equals(phoneLinkShown)) {
             android.graphics.Bitmap b = Qr.bitmap(link);
             if (b != null) {

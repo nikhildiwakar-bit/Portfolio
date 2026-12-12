@@ -31,6 +31,18 @@ final class Qr {
                 + "&c=" + code;
     }
 
+    /**
+     * Office TV 5.2: the same plus cast=1|0 (the TV has a built-in Google Cast receiver) and, with cast=1,
+     * castName= the TV's name in the phone's Cast list (at most 40 characters), so the phone page can say
+     * "Quick Settings, Cast, tap <castName>" without any app. Older phone pages and apps ignore both.
+     */
+    static String phoneLink(String ip, int port, byte[] secret, String name, String code, boolean cast, String castName) {
+        String link = phoneLink(ip, port, secret, name, code) + "&cast=" + (cast ? "1" : "0");
+        String cn = BuiltInCast.clean(castName);
+        if (cast && !cn.isEmpty()) link += "&castName=" + com.nikhil.officetv.mirror.MirrorProtocol.encode(cn);
+        return link;
+    }
+
     /** Black-on-white QR code, one pixel per module plus a 2-module quiet zone (scale it without filtering). */
     static Bitmap bitmap(String text) {
         return bitmap(text, ErrorCorrectionLevel.M);

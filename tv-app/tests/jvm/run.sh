@@ -4,7 +4,7 @@
 #
 #   run.sh                       compile + run VectorsTest, RelayClientTest, ProbeTest, MqttTest, MirrorProtocolTest, KeyFramePolicyTest,
 #                                LineModelTest, SosCryptoTest, SosPolicyTest, SosPubSubTest and (with ANDROID_ALL_JAR) CommandsTest, CodeLifetimeTest,
-#                                AutoOpenPolicyTest and CrashLogTest
+#                                AutoOpenPolicyTest, CrashLogTest and PhoneLinkTest
 #   run.sh fake-ntfy [args]      run the fake relay:  [port] [--https] [--host H] [--keepalive-ms N] [--fail429 N] [--cert-out F]
 #   run.sh e2e <relay> <code> [--trust cert.pem]   run the stand-in TV (E2EHarness)
 #   run.sh live [relay]          RelayLiveTest against https://ntfy.sh (exit 2 = no network / 429)
@@ -122,7 +122,8 @@ public final class BuildConfig {
 J
   find "$APPSRC/main/java" "$APPSRC/release/java" "$HERE/app" "$OUT/app/stub" -name '*.java' > "$OUT/app/sources.txt"
   if filtered javac --release 8 -encoding UTF-8 -nowarn -d "$OUT/app/classes" -cp "$ANDROID_ALL_JAR:$ZXING_JAR" @"$OUT/app/sources.txt"; then
-    suite "CommandsTest (TV app command contract)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CommandsTest
+    suite "CommandsTest (TV app command contract)" -Dotv.app="$APP/app" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CommandsTest
+    suite "PhoneLinkTest (5.2 phone QR link: cast and castName)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.PhoneLinkTest
     suite "CodeLifetimeTest (when the TV code is renewed)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CodeLifetimeTest
     suite "AutoOpenPolicyTest (Office TV comes to the front when the TV turns on)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.AutoOpenPolicyTest
     suite "CrashLogTest (Office TV 4.9 diagnostics: breadcrumb, problems, Problem report)" -cp "$OUT/app/classes:$ANDROID_ALL_JAR:$ZXING_JAR" com.nikhil.officetv.CrashLogTest

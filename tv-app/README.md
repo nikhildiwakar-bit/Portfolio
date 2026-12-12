@@ -79,8 +79,11 @@ The row disappears once it is done. Without it, sharing still works while the Of
   on. Choose **TV home** to keep the TV's own home screen instead.
 - **Other TV apps:** the TV's own launcher (apps, inputs, settings). Office TV stays in the background until the
   TV is switched off and on again. **Back** on the remote keeps the Office TV home screen.
-- **Share an Android phone:** a QR code with the TV's local address and a secret, and the TV address as text.
-  It updates by itself when the TV's IP address changes.
+- **Share a phone:** a QR code with the TV's local address and a secret, and the TV address as text.
+  It updates by itself when the TV's IP address changes. 5.2: on TVs with Google Cast built in (Android TV / Google
+  TV), the card says "Phone, no app: open Quick Settings → Cast / Screen cast / Smart View → <the TV's Cast name>",
+  plus "Rename TV in Office TV and in TV Settings → Device name to the same room name" when the two names differ.
+  On TVs without it: "This TV has no built-in Cast: install the Office TV app on the phone".
 - **Rename TV:** the name laptops and phones see, for example "Conference Room". Until a TV is renamed, the line
   under "Office TV" says "Name this TV (room name) with Rename TV" in yellow: every unnamed TV is "Office TV" on the
   laptop, so the room name is how people see that they share to the right room.
@@ -420,6 +423,33 @@ chrome://extensions, turn on **Developer mode**, **Load unpacked**.
 **Rollout.** The TV app (5.1) and the website are separate. The APK works with today's website (it shows "Laptop is
 sharing"). The name appears once the updated website is deployed (it sends the name with "Share"). The extension can be
 installed at any time; with today's website it is simply not asked.
+
+## Office TV 5.2 changes (phones share without an app)
+
+- **Phones share without installing anything.** Phone browsers cannot capture the screen (no `getDisplayMedia` on
+  Android Chrome or iPhone Safari), so the no-install way is the phone's own screen casting to the TV's built-in
+  Google Cast receiver ("Chromecast built-in", package `com.google.android.apps.mediashell`, on Android TV / Google
+  TV). Office TV does not take part in that stream: it finds out whether the TV has the receiver (PackageManager;
+  the manifest's `<queries>` lists the package for Android 11+) and the TV's name in the phone's Cast list
+  (Settings.Global `device_name` on Android 7.1+, else Settings.Secure `bluetooth_name`, else the model), and shows
+  both on the home screen and on the phone page. Source: `BuiltInCast.java`.
+- **QR link:** new optional parameters `cast=1|0` and, with `cast=1`, `castName=<url-encoded, at most 40 chars>`
+  (PROTOCOL.md section 10). Older phone pages and the phone app ignore them. The QR code is drawn a little bigger
+  (140 dp) for the longer link.
+- **Phone page** (`tv/phone.html`, `tv/phone.js`, `tv/phone-options.js`): on Android with `cast=1` the first option
+  is **Share without an app**: the TV's Cast name in large type, a button that opens the phone's Cast settings
+  (`intent:#Intent;action=android.settings.CAST_SETTINGS;end`; some brands block it, so the page also shows the
+  steps: Quick Settings → Cast / Screen cast / Smart View / Screen mirroring (Samsung) → tap the TV name), and one
+  Hindi line. The second option is **Or use the Office TV app** (no longer opened by itself) with the install link.
+  With `cast=0` the page says the TV needs the app (and opens it as before). On iPhone: Screen Mirroring steps, which
+  work only if the TV supports AirPlay. QR codes from TVs before 5.2 (no `cast`) show the same page as before.
+- **Status** (additive): `castReceiver` (bool) and `castName` (`""` without a receiver).
+- **Tip:** use the same room name for **Rename TV** and for the TV's own **Settings → Device name** (Device
+  Preferences → About → Device name on most Android TVs), so people find the room in the phone's Cast list.
+- **Rollout:** the website's phone page shows the new option only after the website is deployed; until then the TV's
+  new QR code opens today's phone page, which ignores `cast` and `castName`.
+- Tests: `tests/node/phone-options.test.mjs`, `tests/jvm/app/PhoneLinkTest.java`, CommandsTest (status fields,
+  manifest), and a browser test in `tests/web/site.test.mjs`.
 
 ## Office TV 5.1.1 changes
 

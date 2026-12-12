@@ -34,6 +34,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- Office TV 5.2: the TV's built-in Google Cast receiver (phones share without an app). -->
+        <package android:name="com.google.android.apps.mediashell" />
     </queries>
 
     <uses-feature android:name="android.software.leanback" android:required="false" />

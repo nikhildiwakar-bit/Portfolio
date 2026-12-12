@@ -78,6 +78,7 @@ public final class CommandsTest {
         busy(cmd);
         line(cmd, ctx);
         presenter();
+        builtInCast();
 
         System.out.println("-- receiver URL (must match tv/cast.js receiverUrl)");
         String base = "https://fs-office-tv.up.railway.app/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
@@ -132,6 +133,70 @@ public final class CommandsTest {
 
         System.out.println("CommandsTest: " + pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
+    }
+
+    /** Office TV 5.2: the status' castReceiver and castName (additive), and the home screen's phone card text. */
+    private static void builtInCast() throws Exception {
+        System.out.println("-- 5.2 built-in Cast: status fields");
+        JSONObject st = new JSONObject();
+        BuiltInCast.putStatus(st, true, "  Board\u202e   Room \n");
+        ok(Boolean.TRUE.equals(st.get("castReceiver")), "castReceiver is a boolean true: " + st);
+        eq("Board Room", st.get("castName"), "castName cleaned (no bidi, single spaces)");
+        eq(2, st.length(), "only the two new fields");
+        st = new JSONObject();
+        BuiltInCast.putStatus(st, false, "Board Room");
+        ok(Boolean.FALSE.equals(st.get("castReceiver")) && "".equals(st.get("castName")), "no receiver: false and \"\" " + st);
+        // A Context without a PackageManager (this JVM): no receiver, never an exception (status() must not fail).
+        st = new JSONObject();
+        BuiltInCast.putStatus(st, new FakeContext(java.nio.file.Files.createTempDirectory("otv-cast").toFile()));
+        ok(Boolean.FALSE.equals(st.get("castReceiver")) && "".equals(st.get("castName")), "unknown -> castReceiver false " + st);
+        StringBuilder longName = new StringBuilder();
+        for (int i = 0; i < 70; i++) longName.append('n');
+        st = new JSONObject();
+        BuiltInCast.putStatus(st, true, longName.toString());
+        eq(40, st.getString("castName").length(), "castName at most 40 characters");
+
+        System.out.println("-- 5.2 built-in Cast: receiver detection");
+        final java.util.Set<String> installed = new java.util.HashSet<>();
+        BuiltInCast.Packages fake = new BuiltInCast.Packages() {
+            @Override
+            public boolean enabled(String pkg) {
+                return installed.contains(pkg);
+            }
+        };
+        ok(!BuiltInCast.available(fake), "nothing installed -> false");
+        installed.add("com.google.android.apps.mediashell");
+        ok(BuiltInCast.available(fake), "Chromecast built-in (mediashell) -> true");
+        ok(!BuiltInCast.available((BuiltInCast.Packages) null), "null -> false");
+        ok(!BuiltInCast.available(new BuiltInCast.Packages() {
+            @Override
+            public boolean enabled(String pkg) {
+                throw new SecurityException("blocked");
+            }
+        }), "a lookup that throws -> false");
+        String manifest = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                System.getProperty("otv.app", "app"), "src/main/AndroidManifest.xml")), "UTF-8");
+        for (String pkg : BuiltInCast.RECEIVER_PACKAGES) {
+            ok(manifest.contains("<package android:name=\"" + pkg + "\" />"), "manifest <queries> lists " + pkg + " (Android 11+ visibility)");
+        }
+
+        System.out.println("-- 5.2 built-in Cast: the TV's name in the phone's Cast list");
+        eq("Board Room", BuiltInCast.pickName("Board Room", "BT name", "MODEL"), "Settings.Global device_name first");
+        eq("BT name", BuiltInCast.pickName(null, "BT name", "MODEL"), "else bluetooth_name");
+        eq("MODEL", BuiltInCast.pickName(" ", "", "MODEL"), "else the model");
+        eq("Android TV", BuiltInCast.pickName(null, null, null), "else Android TV");
+        ok(BuiltInCast.sameName("Board Room", "board  room ") && BuiltInCast.sameName("BoardRoom", "Board Room")
+                && !BuiltInCast.sameName("Board Room", "BRAVIA 4K VH2"), "sameName ignores case and spaces");
+
+        System.out.println("-- 5.2 built-in Cast: home screen phone card");
+        eq("Phone, no app: open Quick Settings \u2192 Cast / Screen cast / Smart View \u2192 Board Room",
+                BuiltInCast.homeLine(true, "Board Room"), "with a receiver: the steps and the Cast name");
+        eq("This TV has no built-in Cast: install the Office TV app on the phone, then scan this code.",
+                BuiltInCast.homeLine(false, ""), "without a receiver: the app");
+        eq(null, BuiltInCast.renameHint(true, "Board Room", "board room"), "same names: no hint");
+        eq("Rename TV in Office TV and in TV Settings \u2192 Device name to the same room name",
+                BuiltInCast.renameHint(true, "BRAVIA 4K VH2", "Board Room"), "different names: the rename hint");
+        eq(null, BuiltInCast.renameHint(false, "", "Board Room"), "no receiver: no hint");
     }
 
     /** Office TV 5.1: who is sharing (args.presenter of "cast start"), cleaned, passed to the cast screen, in the status. */
@@ -392,7 +457,8 @@ public final class CommandsTest {
                 .put("needsPermission", false).put("keepAwake", true).put("webview", "131.0.6778.135").put("webviewOk", true)
                 .put("casting", true).put("busy", true).put("tvId", "abcdefghij123456").put("mode", "line").put("line", 10)
                 .put("autoOpen", "blocked-setup-needed").put("homeApp", "com.google.android.apps.tv.launcherx")
-                .put("lastProblem", forty + forty).put("problems7d", 99);
+                .put("lastProblem", forty + forty).put("problems7d", 99)
+                .put("sos", "active").put("presenter", forty).put("castReceiver", true).put("castName", forty);
         JSONObject queueData = q2;
         JSONObject ack = new JSONObject().put("v", 1).put("dir", "t2c").put("id", "abcdefghijkl").put("re", "abcdefghijkl")
                 .put("ts", 1760000000000L).put("ok", true).put("msg", "You are number 10 in line for " + forty + ".")
