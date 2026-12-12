@@ -77,6 +77,9 @@ The row disappears once it is done. Without it, sharing still works while the Of
 - **Keep screen on** (default on): the TV does not go to sleep.
 - **When the TV turns on** (default **Office TV**): Office TV comes to the front every time the TV is switched
   on. Choose **TV home** to keep the TV's own home screen instead.
+- **Laptops: ask on the TV first** (default, 5.3): before any laptop or phone is shown, the TV asks "Allow / Don't
+  allow" and someone at the TV must press Allow. **Laptops: show at once**: laptops on the TV's network appear at
+  once, as before 5.3 (a guest on another network is still asked).
 - **Other TV apps:** the TV's own launcher (apps, inputs, settings). Office TV stays in the background until the
   TV is switched off and on again. **Back** on the remote keeps the Office TV home screen.
 - **Share a phone:** a QR code with the TV's local address and a secret, and the TV address as text.
@@ -423,6 +426,27 @@ chrome://extensions, turn on **Developer mode**, **Load unpacked**.
 **Rollout.** The TV app (5.1) and the website are separate. The APK works with today's website (it shows "Laptop is
 sharing"). The name appears once the updated website is deployed (it sends the name with "Share"). The extension can be
 installed at any time; with today's website it is simply not asked.
+
+## Office TV 5.3 changes (the TV asks before showing any laptop or phone)
+
+- **Nothing appears on the TV until someone at the TV allows it.** For every laptop share (also on the TV's own
+  network) and every phone that mirrors with the Office TV app, the TV asks first: "Nikhil Diwakar wants to show their
+  screen" with the e-mail (or "name typed on the laptop"), or "A laptop wants to show its screen" / "A phone wants to
+  show its screen", and **Allow** / **Don't allow**. "Don't allow" is selected first (a stray OK never lets anyone in):
+  press the left arrow, then OK, to allow. Back or no answer in 90 seconds = not allowed. Nothing of the laptop or phone
+  (picture, sound, TV camera) is used before Allow. The laptop shows "Waiting for someone at the TV to allow it…" with
+  the same 3-digit number as the TV.
+- **TV setting** in the settings row: **Laptops: ask on the TV first** (default) / **Laptops: show at once** (as
+  before 5.3: laptops on the TV's network appear at once; guests on another network are still asked).
+- **Not asked again:** "Share again with sound" from the same browser within 1.5 s, and a reconnect after a Wi-Fi
+  hiccup. **Many laptops in a line:** each person is asked when their turn starts (with their name); the question waits
+  at most the turn window, and "Don't allow" calls the next person.
+- Every answer is in the Problem report ("Last answer at the TV: Allowed Nikhil Diwakar 11:42", and the notes, e.g.
+  "Not allowed: laptop 11:50"). The earthquake SOS is never affected.
+- Older websites keep working: they show their guest text ("Waiting for <TV> to allow this laptop…", it may say
+  "another network") and go live once allowed. Built-in Google Cast (5.2) is the TV's own receiver and does not ask.
+- Status (additive): `approveEvery`. Details: PROTOCOL.md section 14. Tests: `tests/node/approve.test.mjs`, the
+  browser test "Ask before showing a laptop" in `tests/web/cast.test.mjs`, CommandsTest, smoke.sh / phone-smoke.sh.
 
 ## Office TV 5.2 changes (phones share without an app)
 

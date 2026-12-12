@@ -161,6 +161,7 @@ Status object:
 | `presenter` | 5.1+: the name of who is sharing right now (§13): the laptop's presenter while a cast screen is open, else the mirroring phone's name, else `""`. The name only, never the e-mail. |
 | `castReceiver` | 5.2+: the TV has a built-in Google Cast receiver (`com.google.android.apps.mediashell` installed and enabled), so phones can share with their own Cast, without any app (§10). |
 | `castName` | 5.2+: the TV's name in the phones' Cast list (Settings.Global `device_name`, else Settings.Secure `bluetooth_name`, else the model; at most 40 chars), `""` when `castReceiver` is false. |
+| `approveEvery` | 5.3+: **Ask before showing a laptop** is on (the default): someone at the TV must press Allow before any laptop share or phone mirroring is shown (§14). `false`: laptops on the TV's network are shown at once, as before 5.3. |
 
 Both fields are additive: older websites ignore them, older apps never send them. They never contain the TV code,
 the phone secret or session ids.
@@ -210,7 +211,9 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
    once, and the WebView blocks all navigation, so the TV code never reaches another site. The JavaScript
    interface is `OfficeTvCast`: `close()`, `closeWith(reason)` (4.2+), and (4.9+) `state(state)` (the receiver's
    state: `waiting`, `connecting`, `playing`, `approval` (the guest question is on screen), `reconnecting`, `ended`;
-   `ended` comes before the page's closing text) and `conflict()` (§8b); none returns data. The ack:
+   `ended` comes before the page's closing text), `conflict()` (§8b) and (5.3+) `approval(answer)` (`allowed`,
+   `denied` or `timeout`, §14); none returns data. 5.3+: with **Ask before showing a laptop** on, the TV adds
+   `&ask=1[&pn=<name>&pe=<e-mail>&ps=<source>][&aw=<seconds>]` to the fragment (§14). The ack:
    - `ok:true` "The TV is ready to show your screen." once the cast screen is open (the TV waits up to 8 s
      for it; `data` = status object).
    - `ok:false` "The TV needs a one-time setup before it can show your screen: on the TV, open Office TV
@@ -303,7 +306,8 @@ the connection was up.
   the ids of the `r2c` messages it sent (also in `localStorage`, so a page opened again for the same session does not
   take its own earlier messages for another TV's). An `r2c` message for its session with any other id (another TV's
   `ready`, `answer` or `bye`; fresh by the same 300 s rule) is foreign. 4-digit sessions show nothing of the laptop
-  (picture, sound, direct video, camera) until the network check (and a guest's OK) passed **and** 1 s
+  (picture, sound, direct video, camera) until the network check (and a guest's OK, or with `ask=1` the OK at the
+  TV, §14) passed **and** 1 s
   (`HOLD_MS`) after the connection came up. A foreign message before anything is shown ends the session with reason
   `conflict` on that TV, showing nothing: the laptop gets `{"type":"tvbye","reason":"conflict"}` + `bye` on the data
   channel if it is open, and a relay `bye` with data `conflict` (even before an offer came, so the laptop does not
@@ -722,3 +726,54 @@ presenter's name on the line panel and dashboard. Phones (5.1+) send their name 
 **Trust.** The name is what the laptop says: anyone who knows the TV code can send any name (a typed name is shown as
 "name typed on the laptop"). The extension's e-mail is the Chrome profile's account; on a managed Chromebook that is the
 school account the person signed in with. It is a label for the people in the room, not an authentication.
+
+## 14. The TV asks before it shows a laptop or phone (Office TV 5.3)
+
+No screen appears on a TV without someone at the TV approving it. TV setting **Ask before showing a laptop** (home
+screen settings row: "Laptops: ask on the TV first" / "Laptops: show at once"; prefs `approve_every`, **default on**;
+status `approveEvery`). Off = the 4.3–5.2 behaviour: laptops on the TV's network are shown at once, a guest on another
+network (4-digit code) is still asked. SOS (§12) is never affected.
+
+**Laptops** (`CastActivity.load`, `tv/cast.js` `CastReceiver`, `tv/receive.js`):
+
+- With the setting on, `CastActivity` opens the receiver with `&ask=1` and the 5.1 presenter (`pn` name, `pe` e-mail,
+  `ps` source; URI-encoded, cleaned again by `parseReceiverFragment` with `cleanPresenter`). In line mode `aw` = the
+  turn window (30, 60 or 120 s): the question waits that long instead of 90 s.
+- The receiver then treats **every** session like a 4-digit one: the picture, sound, direct video and the TV camera wait
+  (nothing is attached to the video element, not even hidden). Once the connection is up it asks: the guest dialog with
+  "<name> wants to show their screen" and the e-mail (or "name typed on the laptop") when the presenter is known, else
+  "A laptop wants to show its screen", the 3-digit number of §8 (`guestPin`), and for a laptop on another network
+  "It is on another network…". **Don't allow** has the focus; no answer in 90 s (line mode: `aw`) = not allowed.
+  One question per session: a connection blip or an ICE restart of an asked or allowed session never asks again.
+  A laptop on another network gets one question, not two.
+- Receiver → laptop on the data channel: `{"type":"guest","state":"waiting","pin":"042","ask":"every"[,"network":"same"]}`,
+  then `{"type":"guest","state":"allowed"}`, or `bye:denied` + a relay `bye` `denied`. 5.3 websites show "Waiting for
+  someone at the TV to allow it…" (`CastSender.guestEvery`, `guestSameNetwork`). **Older websites** (4.3+) read it as
+  the guest wait: "Waiting for <TV> to allow this laptop… This laptop is on another network, so someone at the TV must
+  press OK. Check that the TV shows the number 042." (the number is on the TV too; the "another network" part may be
+  wrong for them). They go live on `allowed` and show "The TV did not allow this laptop." on `denied`, exactly as for a
+  guest. Websites before 4.3 ignore the message; they share once allowed.
+- The answer goes to `OfficeTvCast.approval(answer)`: a CrashLog note and the Problem report's "Last answer at the TV"
+  ("Allowed Nikhil Diwakar 11:42", "Not allowed: laptop 11:50", "Not allowed (no answer at the TV): …"). Back on the
+  remote while the question is on screen refuses ("… (Back on the remote)"). The page then ends with reason `denied`
+  ("Last share ended: nobody at the TV allowed it"); in line mode that ends the turn like Back (the next laptop is
+  called at once).
+- **Not asked again:** the same browser (`args.owner`) re-sharing within **1.5 s** (`RESHARE_SKIP_MS`, the
+  `END_WAIT_MS` replace window) after its allowed share ended (page state `ended`), or replacing it while it is on
+  screen ("Share again with sound"): `CastActivity.mustAsk` keeps the OK and the page gets no `ask=1`. Shares without
+  `owner` (websites before 4.9) are always asked. A reconnect (ICE restart) is the same session: never asked again.
+- **Line mode** (§11): asking when someone joins the line would be impractical, so the question comes when their turn
+  starts and their share connects, with their name. The turn window keeps running: the question waits at most that
+  window (`aw`).
+
+**Phones** (§10, the app path): `PhoneServer` marks the session not approved; `PhoneMirrorActivity` shows a native
+question ("<phone name> wants to show its screen" / "A phone wants to show its screen", Allow / Don't allow, "Don't
+allow" focused, 90 s, Back = not allowed). Until Allow no decoder runs and no sound plays (frames wait as usual, newest
+only); then the picture starts with key-frame requests as in 5.1.1. Not allowed: BYE "Someone at the TV did not allow
+this phone to show its screen." (no answer: "Nobody at the TV allowed this phone in time, so nothing was shown."). The
+phone protocol has no waiting message, so phones show "Mirroring" meanwhile. Built-in Google Cast (5.2) is the TV's own
+receiver and not covered.
+
+Debug builds: `POST /api/approve?every=0|1`, `POST /api/approval?allow=0|1` (answers the question on screen), log
+lines `OTV_TEST cast=approval ask|kept … session=…`, `cast=approval allowed|denied|timeout`, `phone=approval ask|…`.
+

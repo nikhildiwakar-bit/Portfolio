@@ -7,7 +7,8 @@
 #
 # Screen-capture consent is pre-granted with "appops set <pkg> PROJECT_MEDIA allow" (and, Android 10+, the
 # sound with "pm grant <pkg> RECORD_AUDIO"); if a consent dialog still shows, its "Start now" button is tapped.
-# Checks: handshake, the mirror screen opens, the TV decodes frames (log line "OTV_TEST phone=decoding first
+# Checks: handshake, the mirror screen opens, the TV asks first (5.3: nothing decoded before Allow, answered through the
+# debug test API), the TV decodes frames (log line "OTV_TEST phone=decoding first
 # frame"), the phone sends its sound and the TV plays it (a 440 Hz test tone from the debug test API must reach
 # the TV's player with rms >= 300; then the same at phone media volume 0, reported as INFO), Back ends the
 # session on both sides, and an old QR code (wrong secret) is refused. Appends to $OTV_OUT/results.txt; exit 0
@@ -88,6 +89,15 @@ open_link() { # open_link <key> <name>
 streaming() { logged 'sender=STREAMING'; }
 mirror_on_screen() { RESUMED=$(resumed_activity); [ "$RESUMED" = "$MIRROR_ACT" ]; }
 
+# Office TV 5.3: "Ask before showing a laptop" (on by default) covers phones: the TV asks first (PhoneMirrorActivity's
+# question, OTV_TEST phone=approval ask), shows nothing until Allow, then decodes. Answered through the debug API.
+APPROVE=0
+if attach_api 10 && [ "$(http POST '/api/approve?every=1' '{}')" = 200 ]; then
+    APPROVE=1
+else
+    warn "phone: test API not reachable: the TV's question (5.3) is answered with the remote instead"
+fi
+
 SESSION_FROM=$(log_lines)  # the sound checks only look at log lines of this session
 open_link "$PKEY" 'CI%20TV'
 tapped=0
@@ -112,6 +122,22 @@ else
 fi
 
 if wait_until 20 mirror_on_screen; then pass "phone: PhoneMirrorActivity resumed"; else fail "phone: mirror screen not on screen (resumed: ${RESUMED:-nothing})"; fi
+asked() { [ -n "$(otv_since "$SESSION_FROM" 'phone=approval ask')" ]; }
+if wait_until 15 asked; then
+    pass "phone: the TV asks before showing the phone (Allow / Don't allow)"
+    sleep 4
+    if [ -n "$(otv_since "$SESSION_FROM" 'phone=decoding first frame')" ]; then fail "phone: a picture was decoded before Allow"; else pass "phone: nothing decoded while the question is on screen"; fi
+    screenshot phone-approval
+    if [ "$APPROVE" = 1 ]; then
+        http POST '/api/approval?allow=1' '{}' >/dev/null
+    else
+        S input keyevent 21 >/dev/null; S input keyevent 23 >/dev/null # left to "Allow", OK
+    fi
+    allowed() { [ -n "$(otv_since "$SESSION_FROM" 'phone=approval allowed')" ]; }
+    if wait_until 10 allowed; then pass "phone: allowed on the TV"; else fail "phone: the TV's question was not answered (last: $(otv_since "$SESSION_FROM" 'phone=approval'))"; fi
+else
+    fail "phone: no 'phone=approval ask' line (the TV must ask before showing a phone; ask before showing is on)"
+fi
 if wait_until 30 logged 'phone=decoding first frame'; then
     pass "phone: TV decoded frames ($(grep -oE 'phone=decoding first frame [0-9x]+' "$LOGCAT_FILE" | tail -n 1))"
 else

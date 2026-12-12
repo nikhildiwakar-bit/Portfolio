@@ -371,6 +371,25 @@ export function cameraProblem(e) {
     return 'The TV camera could not start.';
 }
 
+const GUEST_TITLE = 'A guest laptop wants to share its screen';
+const GUEST_TEXT = 'It is on another network. Allow it only if the guest\'s laptop shows this number:';
+
+/**
+ * The question's lines (Office TV 5.3): "<name> wants to show their screen" with the e-mail (or "name typed on the
+ * laptop") when the laptop said who is sharing, else "A laptop wants to show its screen" (every laptop is asked) or
+ * the 4.3 guest title; a laptop on another network keeps the guest hint. info: CastReceiver's {every, other, presenter}.
+ */
+export function approvalText(info) {
+    const i = info || {};
+    const p = i.presenter && i.presenter.name ? i.presenter : null;
+    const title = p ? p.name + ' wants to show their screen' : i.every ? 'A laptop wants to show its screen' : GUEST_TITLE;
+    const who = p ? (p.email ? p.email : 'name typed on the laptop') : '';
+    const text = i.other === false
+        ? 'It is on the same network as this TV. Allow it only if you expect this share. The laptop shows this number:'
+        : p || i.every ? 'It is on another network. Allow it only if the laptop shows this number:' : GUEST_TEXT;
+    return { title, who, text };
+}
+
 /**
  * Guest sharing (a laptop on another network): a 3-digit check number both sides derive from the session id,
  * so the person at the TV can see that the request is from the guest in the room before pressing OK.
@@ -585,7 +604,18 @@ export function parseReceiverFragment(hash) {
     const session = p.get('s');
     const code = normalizeCode(p.get('code') || '');
     if (!validSession(session) || !code) return null;
-    return { session, code, relay: normalizeRelay(p.get('relay') || '') || DEFAULT_RELAY, ip: validLanIp(p.get('ip') || '') };
+    const out = { session, code, relay: normalizeRelay(p.get('relay') || '') || DEFAULT_RELAY, ip: validLanIp(p.get('ip') || '') };
+    // Office TV 5.3: ask=1 (the TV setting "Ask before showing a laptop"): someone at the TV allows this laptop before
+    // anything of it is shown, even on the same network; pn/pe/ps: who shares (5.1 presenter, for the question);
+    // aw: how long the question waits, in seconds (line mode: the turn window). Only present keys are added.
+    if (p.get('ask') === '1') {
+        out.askEvery = true;
+        const who = cleanPresenter({ name: p.get('pn') || '', email: p.get('pe') || '', source: p.get('ps') || '' });
+        if (who) out.presenter = who;
+        const aw = parseInt(p.get('aw') || '', 10);
+        if (aw >= 15 && aw <= 300) out.approveMs = aw * 1000;
+    }
+    return out;
 }
 
 // ---------- relay channel ----------
@@ -1323,6 +1353,9 @@ export class CastSender {
             // Another network: the TV asks the person in front of it first (the same check number on both screens).
             if (m.state === 'waiting' && this.state === 'sharing') {
                 this.guestPin = /^\d{3}$/.test(String(m.pin)) ? String(m.pin) : '';
+                // Office TV 5.3+: the TV asks for every laptop ("Ask before showing a laptop"), not only for guests.
+                this.guestEvery = m.ask === 'every';
+                this.guestSameNetwork = m.network === 'same';
                 this._guestPending = true;
                 this._set('approval');
             } else if (m.state === 'allowed') {
@@ -1914,7 +1947,7 @@ export class CastReceiver {
         code, relay, session, ip = '', RTCPeerConnection: PC, fetch: fetchFn, EventSource: ES, WebSocket: WS, brokers, repeatMs,
         offerTimeoutMs = 90000, graceMs = 120000, statsMs = STATS_MS, extraStats = null, onstate, ontrack, onend, window: w, video = null,
         approve = null, approveMs = 90000, iceServers = null, oncamera = null, holdMs = HOLD_MS, onconflict = null,
-        onprepare = null,
+        onprepare = null, askEvery = false, presenter = null, onapproval = null,
     } = {}) {
         this._w = w || globalThis;
         // Two TVs with one code (Office TV 4.9+): another TV's receiver messages for this session (foreign). Before
@@ -1978,6 +2011,14 @@ export class CastReceiver {
         this._approve = typeof approve === 'function' ? approve : null;
         this._approveMs = approveMs;
         this.guest = false;
+        // Office TV 5.3: the TV setting "Ask before showing a laptop" (receiver URL ask=1): every laptop, on this
+        // network too, waits for "Allow" on the TV before anything of it is shown (the same question as a guest's,
+        // with the presenter's name). Without an approve callback such a laptop is refused ('denied'), never shown.
+        this.askEvery = !!askEvery;
+        this.presenter = cleanPresenter(presenter);
+        this.asked = false;     // the question was put for this session (once: a reconnect never asks again)
+        this.approval = '';     // '' | 'allowed' | 'denied' | 'timeout'
+        this.onapproval = typeof onapproval === 'function' ? onapproval : null;
         this._iceServers = iceServers; // tests; the page loads them with loadIceServers()
         this._fetchIceFn = fetchFn ? (...a) => fetchFn(...a) : undefined;
     }
@@ -2050,7 +2091,7 @@ export class CastReceiver {
             if (!stream) return;
             try { if (stream.getTracks().indexOf(e.track) < 0) stream.addTrack(e.track); } catch (err) { /* already there */ }
             // 4-digit codes: nothing is shown before the laptop is known to be on this network.
-            if (this.lanOnly && !this.lanChecked) this._media = [stream, e.track];
+            if (this._held()) this._media = [stream, e.track];
             else this._show(stream, e.track);
         });
         pc.addEventListener('datachannel', e => this._watchChannel(e.channel));
@@ -2074,6 +2115,14 @@ export class CastReceiver {
     _answerDesc(pc) {
         const d = pc.localDescription;
         return { type: d.type, sdp: withLanCandidates(d.sdp, this.ip) };
+    }
+
+    /**
+     * True while nothing of the laptop may be shown yet: 4-digit codes before the network check, and (5.3, askEvery)
+     * every laptop before someone at the TV allowed it. lanChecked = "cleared to be shown".
+     */
+    _held() {
+        return (this.lanOnly || this.askEvery) && !this.lanChecked;
     }
 
     _show(stream, track) {
@@ -2101,15 +2150,21 @@ export class CastReceiver {
         this._lanBusy = false;
         if (this.pc !== pc || this.state === 'ended') return;
         this.remoteAddress = (pair && pair.remoteAddress) || '';
-        const ok = sameNetworkAddress(this.remoteAddress, this.ip);
+        const same = sameNetworkAddress(this.remoteAddress, this.ip);
+        // Only 4-digit codes are limited to this network; other codes (relay) are checked for the question's hint only.
+        const ok = !this.lanOnly || same;
         this._log('network', (ok ? 'ok ' : 'refused ') + (this.remoteAddress || 'unknown') + ' tv=' + (this.ip || 'unknown'));
-        if (!ok) {
-            if (!this._approve) { this._refuseNetwork(); return; }
+        if (!ok || this.askEvery) {
+            if (!this._approve) {
+                if (!ok) this._refuseNetwork();
+                else this._refuse('denied'); // 5.3: must ask, but this page cannot: never shown unasked
+                return;
+            }
             // One question per session: a connection blip while it is on screen must not ask (and refuse) again.
-            if (this._asking) return;
+            if (this._asking || this.asked) return;
             this._asking = true;
             let allowed = false;
-            try { allowed = await this._askGuest(pc); } finally { this._asking = false; }
+            try { allowed = await this._askGuest(pc, { other: !same }); } finally { this._asking = false; }
             if (!allowed) return;
         }
         const held = this._media;
@@ -2161,24 +2216,37 @@ export class CastReceiver {
      * A laptop on another network: tell it to wait (with the check number), ask the person at the TV, and
      * either go on (true) or end with 'denied' (no answer within approveMs counts as no).
      */
-    async _askGuest(pc) {
-        this.guest = true;
+    async _askGuest(pc, { other = true } = {}) {
+        this.guest = !!other;
+        this.asked = true;
         const pin = await guestPin(this.session);
         if (this.pc !== pc || this.state === 'ended') return false;
-        this._sendControlSoon({ type: 'guest', state: 'waiting', pin });
-        this._log('guest', 'asking pin=' + pin);
+        // 5.3: ask:'every' = the TV asks for every laptop (this one may be on the TV's network); 5.3+ laptops say
+        // "Waiting for someone at the TV to allow it". Older laptops show their guest text with the same number.
+        const msg = { type: 'guest', state: 'waiting', pin };
+        if (this.askEvery) msg.ask = 'every';
+        if (this.askEvery && !other) msg.network = 'same';
+        this._sendControlSoon(msg);
+        this._log('guest', 'asking pin=' + pin + (this.askEvery ? ' every' : '') + (other ? ' other-network' : ''));
         let allowed = false;
+        let timedOut = false;
         let timer = null;
+        const info = {
+            every: this.askEvery, other: !!other, presenter: this.presenter, address: this.remoteAddress || '',
+            ms: this._approveMs,
+        };
         try {
             allowed = await Promise.race([
-                Promise.resolve(this._approve(pin)).then(v => v === true, () => false),
-                new Promise(r => { timer = setTimeout(() => r(false), this._approveMs); }),
+                Promise.resolve(this._approve(pin, info)).then(v => v === true, () => false),
+                new Promise(r => { timer = setTimeout(() => { timedOut = true; r(false); }, this._approveMs); }),
             ]);
         } finally {
             clearTimeout(timer);
         }
         if (this.pc !== pc || this.state === 'ended') return false;
-        this._log('guest', allowed ? 'allowed' : 'denied');
+        this.approval = allowed ? 'allowed' : timedOut ? 'timeout' : 'denied';
+        this._log('guest', this.approval);
+        if (this.onapproval) { try { this.onapproval(this.approval, info); } catch (e) { /* ignore */ } }
         if (!allowed) {
             this._refuse('denied');
             return false;
@@ -2250,7 +2318,7 @@ export class CastReceiver {
     async _helloCamera() {
         const md0 = this._w.navigator && this._w.navigator.mediaDevices;
         if (!md0 || typeof md0.getUserMedia !== 'function' || this._camHello) return;
-        if (this.lanOnly && !this.lanChecked) return;
+        if (this._held()) return;
         if (!this.dc || this.dc.readyState !== 'open') return;
         this._camHello = true;
         let has = false;
@@ -2263,7 +2331,7 @@ export class CastReceiver {
     }
 
     async _onCameraControl(m) {
-        if ((this.lanOnly && !this.lanChecked) || this.state === 'ended' || !this.pc) return;
+        if (this._held() || this.state === 'ended' || !this.pc) return;
         if (m.state) return; // the TV's own messages
         if (typeof m.sdp === 'string') {
             try {
@@ -2332,7 +2400,7 @@ export class CastReceiver {
     _helloNative() {
         const v = this.video;
         if (!v || typeof v.caps !== 'function' || this._helloSent) return;
-        if (this.lanOnly && !this.lanChecked) return; // not before the network check (or the guest's OK)
+        if (this._held()) return; // not before the network check (or the OK at the TV)
         if (!this.dc || this.dc.readyState !== 'open') return;
         let caps;
         try { caps = JSON.parse(v.caps()); } catch (e) { return; }
@@ -2373,7 +2441,7 @@ export class CastReceiver {
     _onVideoControl(m) {
         const v = this.video;
         if (!v) return;
-        if (m.state === 'start' && this.lanOnly && !this.lanChecked) return; // nothing on screen before that
+        if (m.state === 'start' && this._held()) return; // nothing on screen before that
         if (m.state === 'start') {
             let ok = false;
             try { ok = !!v.start(String(m.codec || ''), m.width | 0, m.height | 0); } catch (e) { ok = false; }
@@ -2507,7 +2575,7 @@ export class CastReceiver {
             this._graceTimer = null;
             if (!this._connectedAt) this._connectedAt = Date.now();
             if (this.state !== 'playing' && this._log) this._log('connected');
-            if (this.lanOnly && !this.lanChecked) this._checkNetwork();
+            if (this._held()) this._checkNetwork();
             this._set('playing');
         } else if (s === 'closed') {
             this.end('disconnected');

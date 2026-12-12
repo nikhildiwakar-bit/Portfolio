@@ -76,6 +76,7 @@ final class Prefs {
             case "page-timeout": why = "the laptop did not connect in time"; break;
             case "page-error": why = "sharing could not start"; break;
             case "page-network": why = "the laptop was on another network"; break;
+            case "page-denied": why = "nobody at the TV allowed it"; break;
             case "hidden": why = "the cast screen was hidden or the TV screen turned off"; break;
             case "back": why = "Back was pressed on the remote"; break;
             case "stopped": why = "the laptop stopped sharing"; break;
@@ -178,6 +179,31 @@ final class Prefs {
 
     static void setHomeAppAsked(Context c) {
         p(c).edit().putBoolean("home_app_asked", true).apply();
+    }
+
+    // ---------- Office TV 5.3: "Ask before showing a laptop" ----------
+
+    /**
+     * True (the default): someone at the TV must press Allow before any laptop share (or phone mirroring) is shown;
+     * false: laptops on this network are shown at once, as before 5.3 (guests on other networks are still asked).
+     */
+    static boolean approveEvery(Context c) {
+        return p(c).getBoolean("approve_every", true);
+    }
+
+    static void setApproveEvery(Context c, boolean on) {
+        p(c).edit().putBoolean("approve_every", on).apply();
+    }
+
+    /** The last answer at the TV ("Allowed Nikhil Diwakar 11:42", "Not allowed: laptop 11:50"), for the Problem report. */
+    static void lastApproval(Context c, String line) {
+        p(c).edit().putString("last_approval", line == null ? "" : line).apply();
+    }
+
+    /** The last answer at the TV, or null if nobody was asked yet. */
+    static String lastApproval(Context c) {
+        String s = p(c).getString("last_approval", "");
+        return s == null || s.isEmpty() ? null : s;
     }
 
     static boolean keepAwake(Context c) {

@@ -3,7 +3,7 @@
 // itself, so it opens without the internet). The fragment never leaves the device; it is removed from the
 // address bar right away. `ip` lets the laptop reach the TV's real address at once and, for 4-digit codes,
 // limits sharing to laptops on the same network. See PROTOCOL.md section 8.
-import { CastReceiver, parseReceiverFragment } from './cast.js?v=19';
+import { CastReceiver, approvalText, parseReceiverFragment } from './cast.js?v=20';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
@@ -49,7 +49,11 @@ function finish(reason) {
     video.style.visibility = '';
     note('');
     $('sound').hidden = true;
-    show(END_TEXT[reason] || END_TEXT.stopped, END_SUB[reason] || 'Returning to the previous screen…');
+    // 5.3: a laptop on this network that was not allowed ("Ask before showing a laptop") is not a guest.
+    const rx = window.__otvCast;
+    const text = reason === 'denied' && rx && rx.asked && !rx.guest ? 'The laptop was not allowed to show its screen.'
+        : END_TEXT[reason] || END_TEXT.stopped;
+    show(text, END_SUB[reason] || 'Returning to the previous screen…');
     setTimeout(() => {
         if (bridge && typeof bridge.closeWith === 'function') bridge.closeWith(String(reason || ''));
         else if (bridge && typeof bridge.close === 'function') bridge.close();
@@ -64,8 +68,13 @@ let guestDone = null;
  * Shows the question with the check number; resolves true (Allow) or false (Don't allow). "Don't allow" has the focus
  * first, so a stray OK on the remote never lets a laptop in; the arrows move to "Allow".
  */
-function askGuest(pin) {
+function askGuest(pin, info) {
     closeGuest(false);
+    const t = approvalText(info);
+    $('guestTitle').textContent = t.title;
+    $('guestWho').textContent = t.who;
+    $('guestWho').hidden = !t.who;
+    $('guestText').textContent = t.text;
     $('guestPin').textContent = String(pin || '');
     $('guest').hidden = false;
     $('guestDeny').focus();
@@ -197,9 +206,15 @@ function main() {
         extraStats: frameStats,
         video: window.OfficeTvVideo || null, // Office TV 3.7+: the laptop's stream decoded by the TV's hardware
         approve: askGuest,                    // Office TV 4.3+: a laptop on another network may share once allowed
+        // Office TV 5.3+: the answer for the TV app's log and Problem report ('allowed' | 'denied' | 'timeout').
+        onapproval: answer => {
+            try { if (bridge && typeof bridge.approval === 'function') bridge.approval(String(answer)); } catch (e) { /* older app */ }
+        },
         oncamera: s => { $('cam').hidden = s !== 'on'; }, // Office TV 4.4+: the TV camera goes to the laptop's meeting
     }));
     window.__otvCast = rx; // for tests
+    // Office TV 5.3: the debug build's test API answers the question on screen (OTV smoke test), like the buttons.
+    window.__otvAnswer = yes => { if (!$('guest').hidden) closeGuest(yes === true); };
     document.addEventListener('keydown', unmute);
     document.addEventListener('click', unmute);
     // The TV app closing this screen: close the connection so the laptop knows at once. Office TV 4.8+ says

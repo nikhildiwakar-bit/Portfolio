@@ -442,13 +442,17 @@ export function receiverPageUrl(tv, session, ip = lanIp()) {
  * scripts for the receiver page; ip: the TV's LAN address in the URL (default: this machine's); viewport: the
  * TV's Android screen (default 1280 x 720). r.open(session) opens one by hand (for a TV whose ack never arrives).
  */
-export function receiverFor(tv, { delayMs = 300, init = [], ip, relay, viewport = { width: 1280, height: 720 } } = {}) {
+export function receiverFor(tv, { delayMs = 300, init = [], ip, relay, viewport = { width: 1280, height: 720 }, fragment = '' } = {}) {
     const r = { pages: [], closed: 0 };
     r.open = session => {
-        const url = receiverPageUrl(tv, session, ip === undefined ? lanIp() : ip);
+        // fragment: added to the receiver URL, as CastActivity does (5.3: '&ask=1&pn=...' for "Ask before showing").
+        const url = receiverPageUrl(tv, session, ip === undefined ? lanIp() : ip) + fragment;
         (async () => {
             const p = await open({ viewport, colorScheme: 'dark', relay, init: [() => {
-                window.OfficeTvCast = { close() { window.__closed = (window.__closed || 0) + 1; } };
+                window.OfficeTvCast = {
+                    close() { window.__closed = (window.__closed || 0) + 1; },
+                    approval(a) { (window.__approvals = window.__approvals || []).push(a); }, // 5.3
+                };
             }].concat(init) });
             p.session = session;
             await sleep(delayMs);

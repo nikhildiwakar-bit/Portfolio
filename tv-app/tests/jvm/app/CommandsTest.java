@@ -79,6 +79,7 @@ public final class CommandsTest {
         line(cmd, ctx);
         presenter();
         builtInCast();
+        approval();
 
         System.out.println("-- receiver URL (must match tv/cast.js receiverUrl)");
         String base = "https://fs-office-tv.up.railway.app/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
@@ -133,6 +134,72 @@ public final class CommandsTest {
 
         System.out.println("CommandsTest: " + pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
+    }
+
+    /** Office TV 5.3: "Ask before showing a laptop": the setting, the status field, when the TV asks, the URL. */
+    private static void approval() throws Exception {
+        System.out.println("-- 5.3 ask before showing: setting and status field");
+        FakeContext fc = new FakeContext(java.nio.file.Files.createTempDirectory("otv-approve").toFile());
+        ok(Prefs.approveEvery(fc), "default ON (a new TV asks before showing any laptop)");
+        JSONObject st = new JSONObject();
+        Commands.putApproval(st, fc);
+        ok(Boolean.TRUE.equals(st.get("approveEvery")) && st.length() == 1, "status approveEvery is a boolean true: " + st);
+        Prefs.setApproveEvery(fc, false);
+        st = new JSONObject();
+        Commands.putApproval(st, fc);
+        ok(Boolean.FALSE.equals(st.get("approveEvery")), "turned off: false " + st);
+        ok(fc.getSharedPreferences("cfg", 0).getBoolean("approve_every", true) == false, "stored under approve_every");
+        Prefs.setApproveEvery(fc, true);
+        ok(Prefs.approveEvery(fc), "on again");
+        eq(null, Prefs.lastApproval(fc), "no answer yet");
+        Prefs.lastApproval(fc, "Allowed Nikhil Diwakar 11:42");
+        eq("Allowed Nikhil Diwakar 11:42", Prefs.lastApproval(fc), "last answer kept for the Problem report");
+
+        System.out.println("-- 5.3 ask before showing: when the TV asks");
+        long none = Long.MAX_VALUE;
+        ok(!CastActivity.mustAsk(false, "browser-aaaa1", "", none), "setting off: never asked here (guests: the page asks)");
+        ok(CastActivity.mustAsk(true, "browser-aaaa1", "", none), "on: a new laptop is asked");
+        ok(CastActivity.mustAsk(true, "", "", none), "on: an older website (no owner) is always asked");
+        ok(!CastActivity.mustAsk(true, "browser-aaaa1", "browser-aaaa1", -1), "same browser replacing its allowed share on screen: not asked");
+        ok(!CastActivity.mustAsk(true, "browser-aaaa1", "browser-aaaa1", 400), "\"Share again with sound\" 400 ms later: not asked");
+        ok(!CastActivity.mustAsk(true, "browser-aaaa1", "browser-aaaa1", CastActivity.RESHARE_SKIP_MS), "at the 1.5 s edge: not asked");
+        ok(CastActivity.mustAsk(true, "browser-aaaa1", "browser-aaaa1", CastActivity.RESHARE_SKIP_MS + 1), "later: asked again");
+        ok(CastActivity.mustAsk(true, "browser-bbbb2", "browser-aaaa1", -1), "another browser: asked");
+        eq(1500L, CastActivity.RESHARE_SKIP_MS, "the 1.5 s replace window");
+
+        CastActivity.testResetApproval();
+        eq(Long.MAX_VALUE, CastActivity.allowedEndedAgo("browser-aaaa1"), "nothing allowed yet");
+        CastActivity.testOnScreen("approvesess0001", "Nikhil Diwakar");
+        CastActivity.approved("approvesess0001", "browser-aaaa1", true);
+        eq(-1L, CastActivity.allowedEndedAgo("browser-aaaa1"), "allowed and on screen");
+        eq(Long.MAX_VALUE, CastActivity.allowedEndedAgo("browser-bbbb2"), "another browser has no OK");
+        CastActivity.pageState("approvesess0001", "ended"); // "Share again with sound": the page ends first
+        long ago = CastActivity.allowedEndedAgo("browser-aaaa1");
+        ok(ago >= 0 && ago < 500, "the re-share window starts when the allowed share ends (" + ago + " ms)");
+        ok(!CastActivity.mustAsk(true, "browser-aaaa1", "browser-aaaa1", ago), "so the same browser's re-share is not asked");
+        CastActivity.approved("approvesess0001", "browser-aaaa1", false);
+        eq(Long.MAX_VALUE, CastActivity.allowedEndedAgo("browser-aaaa1"), "not allowed: no OK to keep");
+        CastActivity.testOnScreen("", "");
+        CastActivity.testResetApproval();
+
+        System.out.println("-- 5.3 ask before showing: the receiver URL and the log lines");
+        String url = CastActivity.receiverUrl("abcdefabcdef12", "4821", "https://ntfy.sh", "192.168.1.40");
+        eq(url, CastActivity.approvalUrl(url, false, null, 0), "not asked: the URL is unchanged (older pages too)");
+        Presenter nik = Presenter.of("Nikhil Diwakar", "Nikhil.Diwakar@FSKSurat.in", "chrome");
+        eq(url + "&ask=1&pn=Nikhil%20Diwakar&pe=nikhil.diwakar%40fsksurat.in&ps=chrome",
+                CastActivity.approvalUrl(url, true, nik, 0), "ask=1 with the presenter (encoded; tv/cast.js parseReceiverFragment)");
+        eq(url + "&ask=1&pn=Ravi&ps=typed&aw=60", CastActivity.approvalUrl(url, true, Presenter.of("Ravi", "", "typed"), 60),
+                "typed name without e-mail; line mode waits the turn window (60 s)");
+        eq(url + "&ask=1", CastActivity.approvalUrl(url, true, null, 5), "an older website (no presenter); aw only 15..300");
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.set(2026, 11, 12, 11, 42, 0);
+        eq("Allowed Nikhil Diwakar 11:42", CastActivity.approvalLine("allowed", "Nikhil Diwakar", c.getTimeInMillis()), "allowed line");
+        c.set(2026, 11, 12, 11, 50, 0);
+        eq("Not allowed: laptop 11:50", CastActivity.approvalLine("denied", "", c.getTimeInMillis()), "refused, no name");
+        eq("Not allowed (no answer at the TV): laptop 11:50", CastActivity.approvalLine("timeout", null, c.getTimeInMillis()), "no answer");
+        eq("Pixel 8 wants to show its screen", PhoneMirrorActivity.phoneQuestion("Pixel 8"), "phone question with its name");
+        eq("A phone wants to show its screen", PhoneMirrorActivity.phoneQuestion(""), "phone question without a name");
+        eq("nobody at the TV allowed it at 11:50", Prefs.lastCastEndText("page-denied", c.getTimeInMillis()), "last share ended: denied");
     }
 
     /** Office TV 5.2: the status' castReceiver and castName (additive), and the home screen's phone card text. */
@@ -458,7 +525,8 @@ public final class CommandsTest {
                 .put("casting", true).put("busy", true).put("tvId", "abcdefghij123456").put("mode", "line").put("line", 10)
                 .put("autoOpen", "blocked-setup-needed").put("homeApp", "com.google.android.apps.tv.launcherx")
                 .put("lastProblem", forty + forty).put("problems7d", 99)
-                .put("sos", "active").put("presenter", forty).put("castReceiver", true).put("castName", forty);
+                .put("sos", "active").put("presenter", forty).put("castReceiver", true).put("castName", forty)
+                .put("approveEvery", true);
         JSONObject queueData = q2;
         JSONObject ack = new JSONObject().put("v", 1).put("dir", "t2c").put("id", "abcdefghijkl").put("re", "abcdefghijkl")
                 .put("ts", 1760000000000L).put("ok", true).put("msg", "You are number 10 in line for " + forty + ".")

@@ -185,6 +185,8 @@ final class PhoneServer {
                     session = null;
                 } else {
                     session = new Session(c);
+                    // 5.3: "Ask before showing a laptop" covers phones too: nothing of it (picture or sound) until Allow.
+                    session.approved = !Prefs.approveEvery(app);
                     active = session;
                 }
             }
@@ -254,6 +256,11 @@ final class PhoneServer {
         private volatile PhoneAudioPlayer audio;
         volatile boolean ended;
         volatile boolean attached;
+        /**
+         * 5.3: someone at the TV allowed this phone (or no question is asked). Until then the mirror screen decodes
+         * nothing and no sound is played; frames wait (newest only) as usual.
+         */
+        volatile boolean approved = true;
         private volatile Runnable onEnd;
         private volatile Runnable onConfig;
         /** 5.1+ phones: the phone's name (DEVICE), "" until it came (older phones never send it). */
@@ -375,7 +382,7 @@ final class PhoneServer {
         private void onAudio(byte[] payload) {
             PhoneAudioPlayer a = audio;
             // Sound starts with the mirror screen, like the picture.
-            if (a == null || !attached) return;
+            if (a == null || !attached || !approved) return;
             byte[] pcm = MirrorProtocol.audioData(payload);
             if (pcm != null) a.offer(pcm);
         }

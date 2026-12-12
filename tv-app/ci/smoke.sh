@@ -15,7 +15,8 @@
 # cast start/stop through ntfy.sh (relay-cast.mjs), Office TV coming to the front after standby/wake-up and power-on
 # (never waking a sleeping TV, no bounce-back after "Other TV apps", Back stays on the home screen), restarts (the TV
 # code and tvId are kept, 4.9), and the earthquake SOS (5.0): a signed drill through the debug API opens SosActivity
-# with the siren, Back/Home cannot end it, replays and bad signatures are ignored, a signed clear ends it.
+# with the siren, Back/Home cannot end it, replays and bad signatures are ignored, a signed clear ends it; "Ask before
+# showing a laptop" (5.3): on by default, the receiver opens with the question turned on, off for the other shares.
 # Writes $OTV_OUT/results.txt (PASS/FAIL/WARN lines), screenshots, UI dumps, logcat.txt and otv-test.env.
 # Exit 0 only if no check failed. Network problems and relay limits (HTTP 429) are warnings, not failures.
 set -u
@@ -289,6 +290,37 @@ fi
 EXPECT_OPEN=1
 [ "$SDK" -ge 29 ] && [ "$GRANT" = none ] && EXPECT_OPEN=0
 go_home || warn "could not get back to the launcher (resumed: ${RESUMED:-nothing})"
+
+# Office TV 5.3: "Ask before showing a laptop" is on by default (status.approveEvery). With it on, the TV asks for
+# every laptop once its connection is up (no laptop connects here, so the receiver only gets ask=1: OTV_TEST
+# cast=approval ask). One dedicated share checks that; the shares below run with it off (debug API), as before 5.3.
+case $(status_field approveEvery) in
+    true) pass "status.approveEvery = true (ask before showing a laptop: on by default)" ;;
+    false) warn "status.approveEvery = false before the test turned it off (settings kept from an earlier install?)" ;;
+    *) fail "status has no approveEvery field" ;;
+esac
+if [ "$EXPECT_OPEN" = 1 ] && [ "$WEBVIEW_OK" = true ] && [ "$(http POST '/api/approve?every=1' '{}')" = 200 ]; then
+    SA=$(new_session)
+    api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$SA\",\"owner\":\"smoketest-approve-1\",\"presenter\":{\"name\":\"CI Laptop\",\"source\":\"typed\"}}}" cast-start-approve
+    if [ "$CMD_OK" = true ] && wait_until 15 logged "cast=approval ask session=$SA"; then
+        pass "ask before showing: the cast screen opens with the question turned on (cast=approval ask)"
+        wait_until 40 logged "cast=page-loaded session=$SA" || warn "receiver page (ask=1) did not load in 40 s"
+        if logged "cast=state approval session=$SA"; then fail "the question showed before any laptop connected"; fi
+        # The test API answers a question on screen (none here: no laptop connected): it must say so, never allow.
+        if [ "$(http POST '/api/approval?allow=1' '{}')" = 200 ]; then info "POST /api/approval with no question: $(head -c 120 "$HTTP_BODY")"; fi
+        screenshot 02-cast-ask-waiting
+    else
+        fail "ask before showing: cast start -> ok=$CMD_OK \"$CMD_MSG\", no 'cast=approval ask session=$SA' log line"
+    fi
+    api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"stop\",\"session\":\"$SA\"}}" cast-stop-approve
+    wait_until 10 resumed_is_main || warn "after the ask-before-showing share: resumed ${RESUMED:-nothing}"
+    go_home >/dev/null
+fi
+if [ "$(http POST '/api/approve?every=0' '{}')" = 200 ] && [ "$(status_field approveEvery)" = false ]; then
+    pass "ask before showing turned off for the shares below (debug API)"
+else
+    fail "could not turn ask before showing off through the debug API (approveEvery=$(status_field approveEvery))"
+fi
 S1=$(new_session)
 # owner: the per-browser id newer websites send; the same browser may replace its own share (Office TV 4.9).
 OWNER=smoketest-browser-1
@@ -419,6 +451,9 @@ else
     fi
 fi
 crash_scan "screen sharing"
+# 5.3: back to the default (on); phone-smoke.sh checks the question on the phone path.
+http POST '/api/approve?every=1' '{}' >/dev/null
+[ "$(status_field approveEvery)" = true ] || warn "ask before showing not back on (approveEvery=$(status_field approveEvery))"
 
 # ---------------------------------------------------------------- 4.9 line mode ("Many laptops"), commands only
 # Through the debug test API: no screen is opened here (the line's turns are covered by the JVM and Node tests).

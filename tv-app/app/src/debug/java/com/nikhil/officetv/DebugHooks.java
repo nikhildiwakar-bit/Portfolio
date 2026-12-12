@@ -34,6 +34,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   GET  /api/report                         the Problem report text and its QR code text (Office TV 4.9)
  *   POST /api/cmd      {"cmd":..,"args":{}}  runs a command exactly like one that came through the relay
  *   POST /api/mode?line=1                    line mode on (1) or off (0) (Office TV 4.9+, "Many laptops")
+ *   POST /api/approve?every=1               Office TV 5.3: "Ask before showing a laptop" on (1) or off (0)
+ *   POST /api/approval?allow=1              answers the question on screen (cast page or phone mirror): Allow (1) or
+ *                                            Don't allow (0)
  *   POST /api/tone?ms=8000                   plays a 440 Hz test tone (USAGE_MEDIA) for that long (ms=0 stops
  *                                            it), for the phone sound test (tv-app/ci/phone-smoke.sh)
  *   POST /api/other-tv-apps                  does what the home screen's "Other TV apps" button does
@@ -183,6 +186,15 @@ final class DebugHooks {
                 status = 200;
                 QueueManager.setLineMode(app, queryInt(path, "line", 0) == 1);
                 out = Actions.result(true, QueueManager.lineMode(app) ? "Line mode on." : "Line mode off.");
+            } else if (method.equals("POST") && route.equals("/api/approve")) {
+                status = 200;
+                Prefs.setApproveEvery(app, queryInt(path, "every", 1) == 1);
+                out = Actions.result(true, Prefs.approveEvery(app) ? "Ask before showing: on." : "Ask before showing: off.");
+            } else if (method.equals("POST") && route.equals("/api/approval")) {
+                status = 200;
+                boolean allow = queryInt(path, "allow", 0) == 1;
+                boolean any = PhoneMirrorActivity.testAnswer(allow) | CastActivity.testAnswer(allow);
+                out = Actions.result(any, any ? (allow ? "Allowed." : "Not allowed.") : "No question on screen.");
             } else if (method.equals("POST") && route.equals("/api/tone")) {
                 status = 200;
                 out = tone(queryInt(path, "ms", 3000));
