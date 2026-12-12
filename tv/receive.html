@@ -33,6 +33,7 @@ video { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; heig
 #guest .box > * + * { margin-top: .6em; }
 #guestTitle { font-size: 1.25em; font-weight: 700; }
 #guest .sub { color: #b9c9cc; font-size: .8em; font-weight: 400; }
+#guest .sub[hidden] { display: none; }
 #guestPin { font-size: 3em; font-weight: 800; letter-spacing: .25em; color: #2fd6c7; line-height: 1.1; }
 #guest .btns { display: flex; justify-content: center; margin-top: .4em; }
 #guest .btns button + button { margin-left: 1em; } /* no flex gap in the TV's WebView 83 */
@@ -51,13 +52,14 @@ html.otv-native #video { visibility: hidden; }
 <div id="guest" role="alertdialog" aria-modal="true" aria-labelledby="guestTitle" aria-describedby="guestText" hidden>
   <div class="box">
     <div id="guestTitle">A guest laptop wants to share its screen</div>
+    <div class="sub" id="guestWho" hidden></div>
     <div class="sub" id="guestText">It is on another network. Allow it only if the guest's laptop shows this number:</div>
     <div id="guestPin">000</div>
     <div class="btns"><button id="guestAllow" type="button">Allow</button><button id="guestDeny" type="button">Don't allow</button></div>
-    <div class="sub">Press OK on the remote to allow, or Back to refuse.</div>
+    <div class="sub">Move to Allow with the arrows and press OK to allow; Back on the remote refuses. Nothing is shown before Allow.</div>
   </div>
 </div>
 <div id="sound" class="pill" hidden>Sound is off. Press OK on the remote to turn it on.</div>
-<script type="module" src="receive.js?v=16"></script>
+<script type="module" src="receive.js?v=17"></script>
 </body>
 </html>

@@ -11,8 +11,8 @@
 // again when sharing ends.
 import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, isDigitCode, isSlotCode, normalizeCode, normalizeRelay, parsePairFragment, tvCodeOf } from './otv.js?v=5';
 import { LineClient, cleanPersonName, newTicket } from './line.js?v=2';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=19';
-import { CameraBridge } from './tvcam.js?v=3';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=20';
+import { CameraBridge } from './tvcam.js?v=4';
 import { askWho, chromePresenter, cleanPresenter, helperInstalled } from './presenter.js?v=1';
 
 const $ = id => document.getElementById(id);
@@ -688,13 +688,18 @@ const LIVE_TEXT = {
     sharing: ['Live', 'Sharing to {tv}', 'Everything in the screen, window or tab you picked is visible on the TV.'],
     reconnecting: ['Reconnecting', 'Reconnecting to {tv}…', 'The connection dropped for a moment. Trying again.'],
     approval: ['Waiting', 'Waiting for {tv} to allow this laptop…', 'This laptop is on another network, so someone at the TV must press OK. Check that the TV shows the number {pin}.'],
+    // Office TV 5.3+: the TV asks before it shows any laptop ("Ask before showing a laptop", sender.guestEvery).
+    approvalEvery: ['Waiting', 'Waiting for someone at the TV to allow it…', 'Nothing is shown on {tv} until someone there presses Allow. The TV shows the number {pin}.'],
+    approvalEveryGuest: ['Waiting', 'Waiting for someone at the TV to allow it…', 'This laptop is on another network. Nothing is shown on {tv} until someone there presses Allow. Check that the TV shows the number {pin}.'],
 };
 
 /** The live panel's line for a phase, with the TV's name and the guest check number filled in. */
 function liveLine(s, i) {
     // While sharing, the TV's screen went off or another app is on top: say so instead of the usual line.
     if (i === 2 && s.phase === 'sharing' && s.tvAway && TV_STATE_TEXT[s.tvAway]) return TV_STATE_TEXT[s.tvAway][0] + ' ' + TV_STATE_TEXT[s.tvAway][1];
-    const t = (LIVE_TEXT[s.phase] || LIVE_TEXT.starting)[i];
+    let phase = s.phase;
+    if (phase === 'approval' && s.sender && s.sender.guestEvery) phase = s.sender.guestSameNetwork ? 'approvalEvery' : 'approvalEveryGuest';
+    const t = (LIVE_TEXT[phase] || LIVE_TEXT.starting)[i];
     const pin = (s.sender && s.sender.guestPin) || '';
     return t.replace('{tv}', tvName(s)).replace('{pin}', pin);
 }
