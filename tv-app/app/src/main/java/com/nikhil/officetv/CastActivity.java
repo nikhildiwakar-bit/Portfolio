@@ -731,6 +731,7 @@ public class CastActivity extends Activity {
             root.addView(w, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
             if (banner != null) banner.toFront(); // "<Name> is sharing" stays above the picture
+            if (linePanel != null) linePanel.toFront(); // line chip, hints and panel above the picture too
             w.requestFocus();
             w.loadUrl(url);
             ui.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);

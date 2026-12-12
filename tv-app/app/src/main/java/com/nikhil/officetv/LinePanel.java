@@ -54,6 +54,12 @@ final class LinePanel {
         this.host = host;
     }
 
+    /** The views were added before the WebView: bring them above the picture (z order = add order). */
+    void toFront() {
+        View[] vs = {chip, hint, touchBar, panel};
+        for (View v : vs) if (v != null) v.bringToFront();
+    }
+
     void attach() {
         chip = kit.text("", 17, UiKit.FG, true);
         chip.setBackground(kit.rounded(0xCC0B1220, UiKit.ACCENT, 14, 1.5f));
