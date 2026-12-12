@@ -77,6 +77,7 @@ public final class CommandsTest {
 
         busy(cmd);
         line(cmd, ctx);
+        presenter();
 
         System.out.println("-- receiver URL (must match tv/cast.js receiverUrl)");
         String base = "https://fs-office-tv.up.railway.app/receive.html#s=abcdefabcdef12&code=7K3M9QX2TD";
@@ -131,6 +132,88 @@ public final class CommandsTest {
 
         System.out.println("CommandsTest: " + pass + " passed, " + fail + " failed");
         System.exit(fail == 0 ? 0 : 1);
+    }
+
+    /** Office TV 5.1: who is sharing (args.presenter of "cast start"), cleaned, passed to the cast screen, in the status. */
+    private static void presenter() throws Exception {
+        System.out.println("-- 5.1 presenter: cleaned");
+        Presenter p = Commands.presenter(new JSONObject().put("presenter", new JSONObject()
+                .put("name", "  Nikhil \u202e Diwakar\n\t").put("email", " Nikhil.Diwakar@FSKSurat.in ").put("source", "chrome")));
+        ok(p != null && "Nikhil Diwakar".equals(p.name) && "nikhil.diwakar@fsksurat.in".equals(p.email) && "chrome".equals(p.source),
+                "name trimmed, single spaces, no bidi override; e-mail lower case: " + (p == null ? null : p.describe()));
+        eq("Nikhil Diwakar is sharing", p.title(), "banner title");
+        eq("nikhil.diwakar@fsksurat.in", p.detail(), "banner second line: the e-mail");
+        eq(null, Commands.presenter(new JSONObject()), "no presenter (website before 5.1) -> null");
+        eq(null, Commands.presenter(new JSONObject().put("presenter", "Nikhil")), "presenter not an object -> null");
+        eq(null, Commands.presenter(new JSONObject().put("presenter", new JSONObject().put("name", " \u200b ").put("source", "typed"))),
+                "only invisible characters -> null");
+        Presenter typed = Commands.presenter(new JSONObject().put("presenter", new JSONObject()
+                .put("name", "Asha").put("email", "asha@school.in").put("source", "typed")));
+        ok(typed != null && "Asha".equals(typed.name) && typed.email.isEmpty() && "typed".equals(typed.source),
+                "typed: the e-mail is dropped (only Chrome's account is shown)");
+        eq("name typed on the laptop", typed.detail(), "typed: second line");
+        Presenter odd = Commands.presenter(new JSONObject().put("presenter", new JSONObject().put("name", "X").put("source", "evil")));
+        eq("typed", odd.source, "unknown source -> typed");
+        StringBuilder longName = new StringBuilder();
+        for (int i = 0; i < 60; i++) longName.append('n');
+        Presenter lp = Presenter.of(longName.toString(), "", "typed");
+        eq(40, lp.name.length(), "name at most 40 characters");
+        StringBuilder longMail = new StringBuilder();
+        for (int i = 0; i < 80; i++) longMail.append('m');
+        eq("", Presenter.cleanEmail(longMail + "@school.in"), "e-mail over 80 characters dropped");
+        for (String bad : new String[] {"nikhil", "nikhil@", "@school.in", "a b@school.in", "nikhil@school", "x@-school.in",
+            "<script>@x.in", "nikhil@sch\nool.in"}) {
+            eq("", Presenter.cleanEmail(bad), "bad e-mail shape dropped: " + bad.replace("\n", "\\n"));
+        }
+        Presenter fromMail = Presenter.of("", "nikhil.diwakar@fsksurat.in", "chrome");
+        ok(fromMail != null && "Nikhil Diwakar".equals(fromMail.name), "no name but a Chrome e-mail: name from it");
+        eq("Nikhil Diwakar", Presenter.nameFromEmail("nikhil.diwakar@fsksurat.in"), "nameFromEmail");
+        eq("Ravi Kumar", Presenter.nameFromEmail("ravi_kumar-2019@school.in"), "nameFromEmail: _ - and digits-only parts");
+        eq("Asha", Presenter.nameFromEmail("asha+tv@school.in"), "nameFromEmail: +tag dropped");
+        eq("12345", Presenter.nameFromEmail("12345@school.in"), "nameFromEmail: digits only keeps the local part");
+        eq("", Presenter.nameFromEmail("not an email"), "nameFromEmail: not an e-mail");
+
+        System.out.println("-- 5.1 presenter: passed to the cast screen");
+        // Commands.open builds the intent this way (the rest of the cast start needs a real Android: Build, WebView).
+        java.io.File dir = java.nio.file.Files.createTempDirectory("otv-presenter").toFile();
+        FakeContext fc = new FakeContext(dir);
+        Presenter sent = Commands.presenter(new JSONObject().put("presenter", new JSONObject()
+                .put("name", "Nikhil\u0007 Diwakar").put("email", "NIKHIL.DIWAKAR@fsksurat.in").put("source", "chrome")));
+        android.content.Intent i = CastActivity.intent(fc, CastActivity.RECEIVER_URL + "#s=presentersess001&code=4821",
+                "presentersess001", "", "", sent);
+        eq("Nikhil Diwakar", i.getStringExtra(CastActivity.EXTRA_PRESENTER_NAME), "intent extra: cleaned name");
+        eq("nikhil.diwakar@fsksurat.in", i.getStringExtra(CastActivity.EXTRA_PRESENTER_EMAIL), "intent extra: cleaned e-mail");
+        eq("chrome", i.getStringExtra(CastActivity.EXTRA_PRESENTER_SOURCE), "intent extra: source");
+        Presenter again = CastActivity.presenterOf(i);
+        ok(again != null && "Nikhil Diwakar".equals(again.name) && "nikhil.diwakar@fsksurat.in".equals(again.email),
+                "CastActivity reads the intent's presenter and cleans it again");
+        i.putExtra(CastActivity.EXTRA_PRESENTER_NAME, "Evil\u202eName").putExtra(CastActivity.EXTRA_PRESENTER_SOURCE, "typed");
+        Presenter forged = CastActivity.presenterOf(i);
+        ok(forged != null && "Evil Name".equals(forged.name) && forged.email.isEmpty(), "a changed intent is cleaned too (no bidi, no e-mail for typed)");
+        android.content.Intent old = CastActivity.intent(fc, CastActivity.RECEIVER_URL + "#s=oldwebsitesess01&code=4821",
+                "oldwebsitesess01", "", "", Commands.presenter(new JSONObject().put("action", "start")));
+        ok(old.getStringExtra(CastActivity.EXTRA_PRESENTER_NAME) == null && CastActivity.presenterOf(old) == null,
+                "an older website's cast start: no presenter (the TV shows \"Laptop is sharing\")");
+        eq("cast_presenter_name", CastActivity.EXTRA_PRESENTER_NAME, "extra name");
+
+        System.out.println("-- 5.1 presenter: status field");
+        eq("", Commands.presenterStatus(), "nothing on screen: \"\"");
+        CastActivity.testOnScreen("presentersess001", "Nikhil Diwakar");
+        eq("Nikhil Diwakar", Commands.presenterStatus(), "while casting: the name (never the e-mail)");
+        JSONObject st = new JSONObject();
+        st.put("presenter", Commands.presenterStatus());
+        ok(!st.toString().contains("@"), "no e-mail in the status");
+        CastActivity.testOnScreen("", "");
+        eq("", Commands.presenterStatus(), "after the meeting: \"\"");
+
+        System.out.println("-- 5.1 presenter: the last share line");
+        long when = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).parse("2026-12-11 11:47").getTime();
+        eq("Last share: Nikhil Diwakar, ended 11:47 (the laptop stopped sharing)",
+                Prefs.lastShareLine("page-stopped", when, "Nikhil Diwakar"), "with a name");
+        eq("Last share ended: Back was pressed on the remote at 11:47", Prefs.lastShareLine("back", when, ""), "without a name (older website)");
+        eq(null, Prefs.lastShareLine(null, 0, "x"), "no share yet");
+        Prefs.lastCastEnd(fc, "back", when, "  Nikhil   Diwakar ");
+        eq("Last share: Nikhil Diwakar, ended 11:47 (Back was pressed on the remote)", Prefs.lastShareLine(fc), "saved and read back");
     }
 
     /** Office TV 4.9: a live meeting is never replaced (CastActivity.startDecision, Commands.cast). */

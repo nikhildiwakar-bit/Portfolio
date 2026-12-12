@@ -1,12 +1,40 @@
-// Office TV Camera: connects meeting tabs to the Office TV tab that is sharing to a TV with a camera.
-// Office TV tabs report {type:'status', available, name}; meeting tabs ask with {type:'open', id} and the
+// Office TV Helper (1.0 was "Office TV Camera"): connects meeting tabs to the Office TV tab that is sharing to a TV
+// with a camera. Office TV tabs report {type:'status', available, name}; meeting tabs ask with {type:'open', id} and the
 // offer / answer / close / ended messages of that id are passed between the two tabs as they are.
+// 1.1: an Office TV tab may ask {type:'whoami', id}: the answer {type:'whoami', id, email} is the e-mail of the Google
+// account signed in to Chrome ('' if none), so the TV can show who is sharing without a login. Only the Office TV
+// website gets it (the site bridge runs only there, and the sender's origin is checked again here).
 'use strict';
 
 const sites = new Map();    // port -> {available, name, at}
 const meetings = new Set(); // ports
 const calls = new Map();    // id -> {site, meeting}
 const ID = /^[a-z0-9]{8,40}$/;
+/** The Office TV website (the same pages manifest.json gives site-bridge.js). */
+const OFFICE_TV = /^(https:\/\/fs-office-tv\.up\.railway\.app|https?:\/\/localhost(:\d{1,5})?)$/;
+const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]+$/;
+
+/** The origin of the page a port came from ('' if unknown). */
+function originOf(port) {
+    const s = (port && port.sender) || {};
+    if (typeof s.origin === 'string' && s.origin) return s.origin;
+    try { return new URL(String(s.url || '')).origin; } catch (e) { return ''; }
+}
+
+/** Answers 'whoami' with the e-mail of Chrome's signed-in account, only for the Office TV website. */
+function whoami(port, id) {
+    const reply = email => { try { port.postMessage({ type: 'whoami', id, email }); } catch (e) { /* closing */ } };
+    const identity = typeof chrome !== 'undefined' ? chrome.identity : null;
+    if (!OFFICE_TV.test(originOf(port)) || !identity || typeof identity.getProfileUserInfo !== 'function') { reply(''); return; }
+    try {
+        identity.getProfileUserInfo({ accountStatus: 'ANY' }, info => {
+            const e = info && typeof info.email === 'string' ? info.email.trim() : '';
+            reply(e.length <= 254 && EMAIL.test(e) ? e : '');
+        });
+    } catch (e) {
+        reply('');
+    }
+}
 
 function best() {
     let pick = null;
@@ -34,6 +62,7 @@ function onSite(port) {
             return;
         }
         if (!ID.test(String(m.id || ''))) return;
+        if (m.type === 'whoami') { whoami(port, m.id); return; }
         const c = calls.get(m.id);
         if (!c || c.site !== port) return;
         if (m.type === 'offer' && typeof m.sdp === 'string') c.meeting.postMessage({ type: 'offer', id: m.id, sdp: m.sdp });

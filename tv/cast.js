@@ -9,6 +9,7 @@ import {
 } from './stats.js?v=3';
 import { STEADY_FPS, steadyTrack } from './steady.js?v=2';
 import { DirectSender, FrameAssembler, directSupported, toBase64 } from './direct.js?v=7';
+import { cleanPresenter } from './presenter.js?v=1';
 
 export const RECEIVER_URL = 'https://fs-office-tv.up.railway.app/receive.html';
 export const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -1103,6 +1104,7 @@ export class CastSender {
         this._waiter = null;
         this.short = false;      // a 4- or 6-digit code: MQTT signaling, offer before the ack (see above)
         this.ticket = '';        // Office TV 4.9+ line mode: the ticket of 'queue join' (start(stream, {ticket}))
+        this.presenter = null;   // Office TV 5.1: who is sharing ({name, email?, source}), sent with 'cast start'
         this.answered = false;   // the receiver's answer arrived
         this.steady = null;      // steadyTrack() wrapper of the video track, or null (original track sent)
         this.oncamera = oncamera || null;
@@ -1131,11 +1133,14 @@ export class CastSender {
     /**
      * Starts sharing `stream` (from captureScreen(), called inside the click handler). opts.ticket (Office TV 4.9+ line
      * mode): the laptop's ticket from 'queue join', sent with 'cast start' so the TV knows whose turn it is.
+     * opts.presenter (Office TV 5.1): {name, email?, source: 'chrome' | 'typed'}: the TV shows "<name> is sharing"
+     * (cleaned with presenter.js cleanPresenter; older TVs ignore it).
      */
     async start(stream, opts) {
         if (this.state !== 'idle') return;
         const t = opts && typeof opts.ticket === 'string' ? opts.ticket : '';
         this.ticket = /^[a-z0-9]{12,32}$/.test(t) ? t : '';
+        this.presenter = cleanPresenter(opts && opts.presenter);
         this.stream = stream;
         this.state = 'starting';
         this._emit('starting');
@@ -1168,6 +1173,7 @@ export class CastSender {
         const session = this.session;
         const startArgs = { action: 'start', session };
         if (this.ticket) startArgs.ticket = this.ticket;
+        if (this.presenter) startArgs.presenter = this.presenter;
         const ack = this.link.send('cast', startArgs, { timeoutMs: this._ackTimeoutMs }).then(a => {
             log('tv-ack', a && a.ok ? 'ok' : 'refused');
             if (a.ok) {

@@ -52,6 +52,9 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private static final long STOP_WAIT_MS = 1500;
     private boolean ending, visible;
     private int videoW, videoH;
+    /** 5.1: "<phone name> is sharing" (phones 5.1+ send their name), and the name shown for this session. */
+    private PresenterBanner banner;
+    private String shownPhone = "";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -69,6 +72,12 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         overlay = buildOverlay();
         root.addView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        try {
+            banner = new PresenterBanner(this, root, kit, ui);
+        } catch (RuntimeException e) {
+            banner = null;
+            CrashLog.note(this, "Presenter banner: " + e);
+        }
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) layoutVideo();
         });
@@ -110,7 +119,25 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
         }));
         MirrorProtocol.Config c = s.config();
         if (c != null) setVideoSize(c.width, c.height);
+        shownPhone = "";
+        if (banner != null) banner.hide();
+        s.setDeviceListener(() -> ui.post(() -> showPhone(me)));
         DebugHooks.event("phone=screen opened");
+    }
+
+    /** The phone said its name: "<name> is sharing" (large for 10 s, then small in the corner), like a laptop. */
+    private void showPhone(PhoneServer.Session me) {
+        if (me != session || ending) return;
+        final Presenter p = Presenter.of(me.deviceName(), "", Presenter.PHONE);
+        if (p == null || p.name.equals(shownPhone)) return;
+        shownPhone = p.name;
+        CrashLog.meetingPresenter(meetingId, p.name);
+        DebugHooks.event("phone=presenter " + p.describe());
+        if (banner == null) return;
+        banner.showBig(p.title(), p.detail());
+        banner.later(() -> {
+            if (me == session && !ending) banner.showSmall(p.title());
+        }, CastActivity.PRESENTER_BIG_MS);
     }
 
     @Override
@@ -175,6 +202,7 @@ public class PhoneMirrorActivity extends Activity implements SurfaceHolder.Callb
     private void end(boolean goHome) {
         if (ending) return;
         ending = true;
+        if (banner != null) banner.hide();
         CrashLog.meetingEnded(this, meetingId, goHome ? "phone-ended" : "phone-hidden");
         stopDecoder();
         DebugHooks.event("phone=screen closed");

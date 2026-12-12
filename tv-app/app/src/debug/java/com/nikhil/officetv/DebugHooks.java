@@ -263,6 +263,8 @@ final class DebugHooks {
         s.put("castSession", CastActivity.currentSession());
         s.put("castState", CastActivity.liveState());
         s.put("castLive", CastActivity.liveBlocking());
+        String lastShare = Prefs.lastShareLine(app);
+        s.put("lastShare", lastShare == null ? "" : lastShare); // 5.1: "Last share: <name>, ended HH:MM (...)"
         org.json.JSONArray codes = new org.json.JSONArray();
         for (String c : QueueManager.slotCodes(app)) codes.put(c);
         s.put("lineCodes", codes); // 4.9+ line mode: the 10 personal codes (empty in single mode)

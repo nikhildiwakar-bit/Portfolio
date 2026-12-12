@@ -13,6 +13,8 @@ Laptop, Chromebook or MacBook                     Office TV (Android)
 3. The browser asks what to share (a tab, a window or the whole screen). Pick one and it appears on the TV.
    Next time, the website remembers the TV: one click on **Share my screen**.
 4. Stop from the laptop (the browser's "Stop sharing" bar), or press **Back** on the TV remote.
+5. The TV shows **who is sharing** (5.1): "Nikhil Diwakar is sharing · nikhil.diwakar@fsksurat.in", from the laptop's
+   Google account (with the Office TV Helper extension, below) or a name typed on the page. There is no login.
 
 The browser's screen picker and its one click are required by every browser for privacy; nothing can skip it.
 
@@ -364,6 +366,69 @@ line mode still works with its TV code: the first laptop presents, others are to
 wait until the TV is free, then share again." The updated website joins the line first and falls back to the old way
 on TVs with Office TV 4.8 or older. Details: PROTOCOL.md section 11.
 
+## Who is sharing (Office TV 5.1)
+
+When a laptop shares its screen, the TV says who it is, so everyone in the room (and later the person in charge of the
+TV) knows whose screen is on it. Nobody has to log in: there is no "Sign in with Google" screen anywhere.
+
+**What the TV shows.**
+
+- When the share starts: a large pill at the top centre, **"Nikhil Diwakar is sharing"**, and below it the Google
+  account, **nikhil.diwakar@fsksurat.in** (or "name typed on the laptop" when the name was typed). It stays until 10
+  seconds after the laptop's picture appears.
+- Then a small, see-through label in the top-right corner, "Nikhil Diwakar is sharing", for the rest of the meeting.
+- A laptop with today's (older) website: "Laptop is sharing" for 5 seconds, then nothing.
+- Android phones with Office TV 5.1: the phone's name ("Asha's Galaxy A54" / "Android phone") the same way.
+- Afterwards: the bottom line of the TV's home screen says **"Last share: Nikhil Diwakar, ended 11:47 (the laptop
+  stopped sharing)"**, and the Problem report lists who shared in each of the last 5 meetings ("laptop, webrtc, by
+  Nikhil Diwakar"). The TV keeps the name only, never the e-mail address.
+
+**Where the name comes from (on the laptop).**
+
+1. **Office TV Helper extension** (recommended for school Chromebooks): the name and e-mail of the Google account
+   signed in to Chrome. "nikhil.diwakar@…" becomes "Nikhil Diwakar" (dots, `_` and `-` become spaces; number-only
+   parts are left out). The page shows "The TV will show Nikhil Diwakar · nikhil.diwakar@fsksurat.in".
+2. **Without the extension** (or Chrome without an account): an optional **Your name on the TV** field under the Share
+   button. The browser remembers it; it can be changed any time. Empty: the TV shows no name.
+
+The extension gives the e-mail only to the Office TV website (`fs-office-tv.up.railway.app`), never to other sites or
+meeting tabs, and asks Chrome nothing else. The name is a label for the room, not a security check: anyone with the TV
+code can type any name (the TV then says "name typed on the laptop").
+
+**Install the extension on school Chromebooks (Google Admin, once for everyone).** The extension is
+`tv/camera-extension/` in this repository (the website's **Download the extension** button has it as a zip). Version 1.1
+is called **Office TV Helper** (1.0 was "Office TV Camera"; it also gives meetings the TV camera, see "Office TV 4.4 changes").
+
+1. Publish it once to the Chrome Web Store as **Private** (only your school's domain) or **Unlisted**: zip the folder,
+   upload it in the Chrome Web Store Developer Dashboard (signed in with a school Google account), and note its
+   **extension ID** (32 letters). Updates: raise `version` in `manifest.json`, upload again.
+   (Without the Web Store: pack it as a `.crx` in chrome://extensions → **Pack extension**, host the `.crx` and an
+   update manifest XML on an https server, and use "Add Chrome app or extension by ID" → **From a custom URL**.)
+2. In the **Google Admin console** (admin.google.com): **Devices → Chrome → Apps & extensions → Users & browsers**.
+   Pick the organisational unit (for example Teachers and Staff, or the whole school).
+3. Press **+** (Add) → **Add from Chrome Web Store** → enter the extension ID → **Select**.
+4. Set **Installation policy** to **Force install** (or **Force install + pin to browser toolbar**). **Save.**
+5. Chromebooks get it within minutes (or after signing out and in again). Force-installed extensions get their
+   permissions without asking the user, including "Know your email address" (`identity.email`). Check on a Chromebook:
+   chrome://extensions lists **Office TV Helper 1.1** as "Installed by your administrator", and the Office TV page shows
+   "The TV will show <your name> · <your e-mail>".
+
+For Chrome on Windows or Mac laptops that are managed with Chrome Browser Cloud Management, the same policy works; the
+person must be signed in to Chrome (any Google account; sync may be off). A single laptop without Admin: unzip, open
+chrome://extensions, turn on **Developer mode**, **Load unpacked**.
+
+**Rollout.** The TV app (5.1) and the website are separate. The APK works with today's website (it shows "Laptop is
+sharing"). The name appears once the updated website is deployed (it sends the name with "Share"). The extension can be
+installed at any time; with today's website it is simply not asked.
+
+## Office TV 5.1 changes
+
+- **Who is sharing** on the TV (section above; PROTOCOL.md section 13). `cast start` takes an optional `presenter`
+  (`{name, email?, source}`), the status has `presenter` (the name only, additive). Phones send their name (DEVICE
+  message 9, additive; older TVs ignore it).
+- The browser extension is now **Office TV Helper 1.1** (permissions `identity`, `identity.email`).
+- Home screen: "Last share: <name>, ended HH:MM (...)"; the Problem report names who shared.
+
 ## Office TV 5.0 changes
 
 - **Earthquake SOS** to every TV from an admin's phone (section above, PROTOCOL.md section 12). Status field `sos`
@@ -459,7 +524,7 @@ meeting replaced. Update every TV.
   The website shows a "TV camera" panel with a preview and Turn on / Turn off; the TV shows "TV camera on"
   while it is used. The first time, the TV asks to allow Office TV to use the camera.
 - In the meeting the camera is called **Office TV camera**. It appears through the Office TV Camera browser
-  extension (website: Help > "TV camera in a meeting" > Download the extension, then Load unpacked in
+  extension (called **Office TV Helper** since 5.1) (website: Help > "TV camera in a meeting" > Download the extension, then Load unpacked in
   chrome://extensions). Picking it turns the TV camera on by itself; turning the camera off in the meeting turns
   it off on the TV. `camera-test.html` on the website checks it without a meeting.
 - Costs no relay messages: everything goes over the running share's connection (PROTOCOL.md §8a).
@@ -500,6 +565,7 @@ meeting replaced. Update every TV.
   `mirror/MirrorProtocol` (pure Java), `PhoneServer`, `PhoneMirrorActivity`, `PhoneAudioPlayer` (TV),
   `PhoneSendActivity`, `PhoneSendService`, `PhoneAudioCapture` (phone), `Qr` (QR code and LAN address).
   `MainActivity` (home screen), `CastActivity` (WebRTC receiver in a WebView), `Commands` (`ping`, `cast`),
+  `Presenter` + `PresenterBanner` (5.1: who is sharing, the banner over the picture),
   `RelayManager` + `relay/` (pure-Java ntfy client and crypto), `ControlService` (foreground service, Wi-Fi
   lock, keep-awake), `BootReceiver` + `ServiceJob` (start at boot / watchdog), `HomeScreen` + `AutoOpen` +
   `AutoOpenPolicy` (Office TV in front at every power-on; the rules are pure Java), `CrashLog`, `Tls`.
@@ -532,7 +598,9 @@ meeting replaced. Update every TV.
     line), `personal-codes.test.mjs` (v3 codes, the 6-digit receiver, envelope sizes) and `syntax-guard.test.mjs`
     (every bundled `tv/*.js` must run on WebView 72: no `?.`, `??`, `||=`, `replaceAll`...).
   - `node --test tests/node/` and `node --test tests/web/` test the website (`tests/node/sos-keys.test.mjs`: the
-    SOS tool and its vectors).
+    SOS tool and its vectors; 5.1 `tests/node/presenter.test.mjs`: the name from the e-mail, the extension's `whoami`
+    with a fake `chrome` runtime, `cast start` with `presenter`, envelope size; `tests/web/presenter.test.mjs`: the
+    name field without the extension and the Chrome account with it).
 - Emulator tests (`.github/workflows/tv-app-test.yml`, Android 5 to 14, phone and TV images, the one APK with
   Accessibility or with only "Display over other apps"):
   `ci/smoke.sh` installs the debug APK, checks the home screen (code, link, no overlapping text), crashes and
@@ -543,7 +611,9 @@ meeting replaced. Update every TV.
   a `QUICKBOOT_POWERON` broadcast, a TV in standby is never switched on (also when the app restarts in standby),
   Back stays on the home screen, no bounce-back after **Other TV apps**, and the earthquake SOS (5.0: a drill signed
   with a throwaway key through the debug API opens `SosActivity` with the siren, Back/Home cannot end it, replays,
-  forged and old messages are ignored, All clear ends it; the admin QR link opens `AdminActivity`). Screenshots are published as the
+  forged and old messages are ignored, All clear ends it; the admin QR link opens `AdminActivity`), and who is sharing (5.1: a
+  `cast start` with `presenter` logs `cast=presenter name=Nikhil Diwakar ...`, the status has `presenter`, and after the
+  stop the "Last share" line and the Problem report name him, without the e-mail). Screenshots are published as the
   `ci-screens` pre-release. On API 29, 30, 33 and 34 `ci/phone-smoke.sh` then mirrors the emulator to itself
   over 127.0.0.1 (PROJECT_MEDIA granted with appops, RECORD_AUDIO with `pm grant`) and checks the handshake,
   that `PhoneMirrorActivity` resumes and decodes frames, that the phone sends its sound and the TV plays it (a

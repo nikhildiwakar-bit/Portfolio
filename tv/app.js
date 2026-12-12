@@ -10,13 +10,17 @@
 // each time. Nothing talks to the relay until Share screen is pressed, and the relay connection is closed
 // again when sharing ends.
 import { ALPHABET, CONTROLLER_URL, DEFAULT_RELAY, TvLink, cleanName, displayCode, isDigitCode, isSlotCode, normalizeCode, normalizeRelay, parsePairFragment, tvCodeOf } from './otv.js?v=5';
-import { LineClient, cleanPersonName, newTicket } from './line.js?v=1';
-import { CastSender, captureScreen, senderSupport } from './cast.js?v=18';
-import { CameraBridge } from './tvcam.js?v=2';
+import { LineClient, cleanPersonName, newTicket } from './line.js?v=2';
+import { CastSender, captureScreen, senderSupport } from './cast.js?v=19';
+import { CameraBridge } from './tvcam.js?v=3';
+import { askWho, chromePresenter, cleanPresenter, helperInstalled } from './presenter.js?v=1';
 
 const $ = id => document.getElementById(id);
 const INFO_KEY = 'officetv.info';
-/** The name this laptop gives itself in a TV's line (only saved once someone types one). */
+/**
+ * The name this laptop gives itself on the TV (only saved once someone types one): the "Your name on the TV" field
+ * (5.1) and the line's name field. Not used when Chrome's account e-mail is known (presenter.js).
+ */
 const NAME_KEY = 'officetv.name';
 /** This tab's line ticket (sessionStorage: a reload keeps its place in the line). */
 const TICKET_KEY = 'officetv.ticket';
@@ -57,7 +61,51 @@ const state = {
     unsupported: '',        // why this browser cannot share its screen
     view: '',
     infoOpen: false,        // "Connection info" details expanded (remembered)
+    // Office TV 5.1: who is signed in to Chrome (the Office TV Helper extension): '' if not known (yet).
+    whoEmail: '',
+    whoAsk: null,           // the pending askWho() promise, null once answered
+    whoAsked: false,        // the extension answered (or did not, in time) at least once
 };
+
+// ---------- who is sharing (Office TV 5.1): the TV shows "<Name> is sharing" ----------
+
+/** Asks the extension once who is signed in to Chrome (at most WHO_WAIT_MS; no extension: no wait at all). */
+function askChrome() {
+    if (state.whoEmail || state.whoAsk || !helperInstalled(window)) return state.whoAsk;
+    const p = askWho(window).then(r => {
+        if (state.whoAsk === p) state.whoAsk = null;
+        state.whoAsked = true;
+        if (r && r.email) state.whoEmail = r.email;
+        renderWho();
+        return r;
+    });
+    state.whoAsk = p;
+    return p;
+}
+
+/** What the TV shows: {name, email, source: 'chrome'} from Chrome's account, else the typed name, else null. */
+function presenter() {
+    if (state.whoEmail) return chromePresenter(state.whoEmail);
+    return cleanPresenter({ name: storage.get(NAME_KEY) || '', source: 'typed' });
+}
+
+/** The typed name (the "Your name on the TV" field or the line's name field), remembered on this laptop. */
+function saveTypedName(raw) {
+    const n = cleanPersonName(raw);
+    if (n) storage.set(NAME_KEY, n);
+    else storage.remove(NAME_KEY);
+    return n;
+}
+
+/** The home card: the name field without Chrome's account, or the line saying what the TV will show. */
+function renderWho() {
+    const chrome = state.whoEmail ? chromePresenter(state.whoEmail) : null;
+    $('nameField').hidden = !!chrome;
+    $('whoLine').hidden = !chrome;
+    if (chrome) $('whoText').textContent = chrome.name + ' · ' + chrome.email;
+    const typed = savedName();
+    if (!chrome && document.activeElement !== $('myName') && $('myName').value !== typed) $('myName').value = typed;
+}
 
 // ---------- code input ----------
 
@@ -239,8 +287,9 @@ function savedName() {
 function joinLine(s) {
     s.phase = 'joining';
     render();
+    const who = presenter();
     const lc = new LineClient({
-        link: s.link, ticket: ticketForTab(), name: savedName(),
+        link: s.link, ticket: ticketForTab(), name: who ? who.name : '',
         joinTimeoutMs: TEST.joinTimeoutMs, beatMs: TEST.beatMs, waitMqttMs: TEST.waitMqttMs,
         onchange: () => { if (state.session === s) render(); },
         onturn: () => onTurn(s),
@@ -311,16 +360,25 @@ function leaveLine() {
 }
 
 function renameInLine() {
-    const n = cleanPersonName($('lineName').value);
-    if (n) storage.set(NAME_KEY, n);
-    else storage.remove(NAME_KEY);
+    const n = saveTypedName($('lineName').value);
+    renderWho();
     const s = state.session;
     if (s && s.line) s.line.rename(n);
 }
 
-/** Starts the share (ticket: this laptop's turn in the TV's line, '' for older TVs). */
+/**
+ * Starts the share (ticket: this laptop's turn in the TV's line, '' for older TVs). Waits for the extension's answer
+ * about Chrome's account only while it is still pending (at most WHO_WAIT_MS after the page opened; usually long done
+ * by the time a screen is picked).
+ */
 function startSender(s, ticket) {
     if (state.session !== s) return;
+    const pending = state.whoAsk;
+    if (pending) {
+        const go = () => startSender(s, ticket);
+        pending.then(go, go);
+        return;
+    }
     const link = s.link;
     if (s.line && ticket) s.line.presenting();
     {
@@ -336,7 +394,11 @@ function startSender(s, ticket) {
         window.__otvCastSender = sender; // for tests
         s.phase = 'starting';
         render();
-        sender.start(stream, ticket ? { ticket } : undefined);
+        const opts = {};
+        if (ticket) opts.ticket = ticket;
+        const who = presenter();
+        if (who) opts.presenter = who; // Office TV 5.1: the TV shows "<name> is sharing"; older TVs ignore it
+        sender.start(stream, opts);
     }
 }
 
@@ -863,7 +925,9 @@ function onSubmit(e) {
         return;
     }
     askAlerts(); // inside the click, before the screen picker opens: the browser may ask once
+    if (!state.whoEmail) saveTypedName($('myName').value);
     share(target.code, target.relay);
+    askChrome(); // not answered at load (e.g. the extension came later): ask again, without holding up the picker
 }
 
 /** '#pair=<code>[&relay=<url>]' links: the code goes into the field (not saved); the fragment is cleared. */
@@ -892,6 +956,11 @@ function wire() {
     $('shareNowBtn').addEventListener('click', shareNow);
     $('lineName').addEventListener('change', renameInLine);
     $('lineName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); renameInLine(); } });
+    $('myName').addEventListener('change', () => { saveTypedName($('myName').value); renderWho(); });
+    // The extension announces itself with a hello; ask it then (it may load after this page).
+    window.addEventListener('message', e => {
+        if (e.source === window && e.data && e.data.otvcam === 'ext' && e.data.type === 'hello' && !state.whoAsked) askChrome();
+    });
     // Closing or leaving the tab stops sharing (the TV hears it over the data channel).
     window.addEventListener('pagehide', () => stopSharing('page'));
     window.addEventListener('hashchange', () => {
@@ -926,6 +995,8 @@ function start() {
     state.infoOpen = storage.get(INFO_KEY) === '1';
     handleFragment();
     onCodeInput();
+    renderWho();
+    askChrome();
     render();
     if (!state.unsupported && !$('code').value) {
         try { $('code').focus({ preventScroll: true }); } catch (e) { /* ignore */ }

@@ -66,6 +66,14 @@ public class CastActivity extends Activity {
     static final String EXTRA_OWNER = "cast_owner";
     /** Line mode (4.9+): the ticket of the laptop whose turn it is ("" for older websites). */
     static final String EXTRA_TICKET = "cast_ticket";
+    /** Office TV 5.1: who is sharing (args.presenter of "cast start", cleaned by Commands and again here). */
+    static final String EXTRA_PRESENTER_NAME = "cast_presenter_name";
+    static final String EXTRA_PRESENTER_EMAIL = "cast_presenter_email";
+    static final String EXTRA_PRESENTER_SOURCE = "cast_presenter_source";
+    /** The big "<Name> is sharing" banner stays this long after the picture appears, then a small corner label. */
+    static final long PRESENTER_BIG_MS = 10000;
+    /** Websites before 5.1 send no name: "Laptop is sharing" for this long, then nothing. */
+    static final long PRESENTER_ANON_MS = 5000;
 
     private static final String TAG = "OfficeTV";
     /** The receiver page must finish loading within this time. */
@@ -137,6 +145,8 @@ public class CastActivity extends Activity {
     private static String liveOwner = "";
     /** The receiver page's last state for the session on screen; "" until the page says one. */
     private static String liveState = "";
+    /** 5.1: the presenter's name of the session on screen ("" if the website sent none). */
+    private static String livePresenter = "";
     /** {@link #now} when the session on screen opened or its page state last changed. */
     private static long liveSince;
 
@@ -411,12 +421,46 @@ public class CastActivity extends Activity {
     }
 
     static Intent intent(Context c, String url, String session, String owner, String ticket) {
-        return new Intent(c, CastActivity.class)
+        return intent(c, url, session, owner, ticket, null);
+    }
+
+    static Intent intent(Context c, String url, String session, String owner, String ticket, Presenter presenter) {
+        Intent i = new Intent(c, CastActivity.class)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_SESSION, session)
                 .putExtra(EXTRA_OWNER, owner == null ? "" : owner)
                 .putExtra(EXTRA_TICKET, ticket == null ? "" : ticket)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (presenter != null) {
+            i.putExtra(EXTRA_PRESENTER_NAME, presenter.name)
+                    .putExtra(EXTRA_PRESENTER_EMAIL, presenter.email)
+                    .putExtra(EXTRA_PRESENTER_SOURCE, presenter.source);
+        }
+        return i;
+    }
+
+    /** The presenter in a cast intent, cleaned again (null if none: a website before 5.1). */
+    static Presenter presenterOf(Intent intent) {
+        if (intent == null) return null;
+        return Presenter.of(intent.getStringExtra(EXTRA_PRESENTER_NAME), intent.getStringExtra(EXTRA_PRESENTER_EMAIL),
+                intent.getStringExtra(EXTRA_PRESENTER_SOURCE));
+    }
+
+    /** JVM tests only (no Activity there): a session on screen with this presenter; "" ends it. */
+    static void testOnScreen(String session, String presenter) {
+        synchronized (LOCK) {
+            currentSession = session == null ? "" : session;
+            livePresenter = presenter == null ? "" : presenter;
+            liveState = "";
+            LOCK.notifyAll();
+        }
+    }
+
+    /** 5.1 status "presenter": the name of whoever shares on this TV right now ("" if none or not known). */
+    static String presenterName() {
+        synchronized (LOCK) {
+            return currentSession.isEmpty() ? "" : livePresenter;
+        }
     }
 
     /** The session on screen, or "". */
@@ -520,6 +564,11 @@ public class CastActivity extends Activity {
     private String failEnd, failEndSession;
     /** Line mode (4.9+): the chip, hints and line panel over the picture; the double Back and the long OK. */
     private LinePanel linePanel;
+    /** 5.1: who shares this session (null: the website sent no name), and the banner that says so. */
+    private Presenter presenter;
+    private PresenterBanner banner;
+    /** The picture of this session has appeared (the banner's timer started). */
+    private boolean bannerTimed;
     private long lastBackAt, okDownAt;
     private boolean okLong;
 
@@ -563,6 +612,12 @@ public class CastActivity extends Activity {
             linePanel = null;
             CrashLog.note(this, "Line panel: " + e);
         }
+        try {
+            banner = new PresenterBanner(this, root, kit, ui);
+        } catch (RuntimeException e) {
+            banner = null;
+            CrashLog.note(this, "Presenter banner: " + e);
+        }
         synchronized (LOCK) {
             current = new WeakReference<>(this);
         }
@@ -597,6 +652,7 @@ public class CastActivity extends Activity {
         }
         String owner = cleanOwner(intent.getStringExtra(EXTRA_OWNER));
         String ticket = intent.getStringExtra(EXTRA_TICKET);
+        Presenter who = presenterOf(intent);
         // Line mode: the line's order is the same safety net (decided before LOCK: QueueManager asks startDecision).
         StartDecision lineD = QueueManager.lineMode(this) ? QueueManager.admit(s, owner, ticket == null ? "" : ticket) : null;
         boolean phone = PhoneServer.current() != null;
@@ -620,6 +676,7 @@ public class CastActivity extends Activity {
                 currentSession = s;
                 liveOwner = owner;
                 liveState = "";
+                livePresenter = who == null ? "" : who.name;
                 liveSince = now();
                 if (expected.equals(s)) expected = "";
             } else {
@@ -637,10 +694,11 @@ public class CastActivity extends Activity {
         }
         if (!replaced.isEmpty()) {
             CrashLog.note(this, "Cast replaced: session " + shortId(replaced) + " by " + shortId(s) + " (" + d.detail + ").");
-            Prefs.lastCastEnd(this, "replaced");
+            Prefs.lastCastEnd(this, "replaced", presenter == null ? "" : presenter.name);
         }
         RelayManager.meetingStarted(this);
         DebugHooks.event("cast=open session=" + s);
+        showPresenter(who, s);
         ending = false;
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(loadTimeout);
@@ -672,6 +730,7 @@ public class CastActivity extends Activity {
             // On top of the "Getting ready" text; transparent until the page has drawn its black background.
             root.addView(w, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
+            if (banner != null) banner.toFront(); // "<Name> is sharing" stays above the picture
             w.requestFocus();
             w.loadUrl(url);
             ui.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
@@ -770,6 +829,7 @@ public class CastActivity extends Activity {
             String st = state == null ? "" : state.replaceAll("[^a-z]", "");
             pageState(forSession, st);
             DebugHooks.event("cast=state " + st + " session=" + forSession);
+            if ("playing".equals(st)) ui.post(() -> picturePlaying(forSession));
         }
 
         /**
@@ -939,7 +999,7 @@ public class CastActivity extends Activity {
             CrashLog.note(CastActivity.this, "Cast page process ended (" + (crashed ? "crashed" : "killed for memory") + ").");
             if (view == web) {
                 String why = crashed ? "renderer-crashed" : "renderer-killed";
-                Prefs.lastCastEnd(CastActivity.this, why);
+                Prefs.lastCastEnd(CastActivity.this, why, presenter == null ? "" : presenter.name);
                 failEnd = why;
                 failEndSession = session;
                 CrashLog.problem(CastActivity.this, why, (crashed ? "The TV's web engine crashed during a meeting"
@@ -1082,6 +1142,49 @@ public class CastActivity extends Activity {
         DebugHooks.event("cast=page-loaded session=" + session);
     }
 
+    // ---------- 5.1: who is sharing ----------
+
+    /**
+     * A new session opened: "<Name> is sharing" (large, top centre) right away, over "Getting ready" and the page's
+     * "Waiting for the laptop"; it becomes a small corner label 10 s after the picture appears. Without a name (a
+     * website before 5.1) "Laptop is sharing" shows for 5 s once the picture appears, then nothing.
+     */
+    private void showPresenter(Presenter who, String forSession) {
+        presenter = who;
+        bannerTimed = false;
+        String name = who == null ? "" : who.name;
+        CrashLog.meetingPresenter(meetingId, name);
+        if (who != null) {
+            CrashLog.note(this, "Sharing: " + who.name + " (" + who.source + ").");
+            DebugHooks.event("cast=presenter " + who.describe() + " session=" + forSession);
+        } else {
+            DebugHooks.event("cast=presenter none session=" + forSession);
+        }
+        if (banner == null) return;
+        if (who != null) banner.showBig(who.title(), who.detail());
+        else banner.hide();
+    }
+
+    /** The receiver page shows the laptop's picture: the banner's clock starts (once per session). */
+    private void picturePlaying(String forSession) {
+        if (ending || banner == null || !forSession.equals(session) || bannerTimed) return;
+        bannerTimed = true;
+        if (presenter != null) {
+            final Presenter p = presenter;
+            banner.showBig(p.title(), p.detail());
+            banner.later(() -> {
+                if (p != presenter || ending) return;
+                banner.showSmall(p.title());
+                DebugHooks.event("cast=presenter corner session=" + forSession);
+            }, PRESENTER_BIG_MS);
+        } else {
+            banner.showBig("Laptop is sharing", "");
+            banner.later(() -> {
+                if (presenter == null) banner.hide();
+            }, PRESENTER_ANON_MS);
+        }
+    }
+
     // ---------- native status / messages (black screen, centred text) ----------
 
     private View buildOverlay() {
@@ -1133,6 +1236,7 @@ public class CastActivity extends Activity {
             ui.removeCallbacks(loadTimeout);
             sessionEnded(session); // a message instead of the laptop: no meeting to protect any more
             releaseWeb("tv-error");
+            if (banner != null) banner.hide();
             showOverlay(title, text, "Press Back to close.");
             failTitle = title;
             CrashLog.note(CastActivity.this, "Cast: " + title + ".");
@@ -1168,8 +1272,9 @@ public class CastActivity extends Activity {
         DebugHooks.event("cast=closed reason=" + reason + " session=" + session);
         String endReason = failEnd != null && session.equals(failEndSession) ? failEnd
                 : "message".equals(reason) && failTitle != null ? "message: " + failTitle : reason;
-        Prefs.lastCastEnd(this, endReason);
+        Prefs.lastCastEnd(this, endReason, presenter == null ? "" : presenter.name);
         CrashLog.meetingEnded(this, meetingId, endReason);
+        if (banner != null) banner.hide();
         ui.removeCallbacks(loadTimeout);
         ui.removeCallbacks(endAfterMessage);
         ui.removeCallbacks(endHidden);
@@ -1180,6 +1285,7 @@ public class CastActivity extends Activity {
                 currentSession = "";
                 liveState = "";
                 liveOwner = "";
+                livePresenter = "";
                 LOCK.notifyAll();
             }
         }
@@ -1424,6 +1530,7 @@ public class CastActivity extends Activity {
                 currentSession = "";
                 liveState = "";
                 liveOwner = "";
+                livePresenter = "";
                 LOCK.notifyAll();
             }
         }

@@ -723,8 +723,9 @@ public class MainActivity extends Activity {
         d.append("Android ").append(Build.VERSION.RELEASE).append("  ·  ").append(Build.MANUFACTURER).append(' ')
                 .append(Build.MODEL).append("  ·  Office TV ").append(BuildConfig.VERSION_NAME)
                 .append("  ·  WebView ").append(wv == null ? "unknown" : wv);
-        String lastEnd = Prefs.lastCastEndText(this);
-        if (lastEnd != null) d.append("\nLast share ended: ").append(lastEnd);
+        // 5.1: "Last share: Nikhil Diwakar, ended 11:47 (...)": who put the last screen on this TV.
+        String lastEnd = Prefs.lastShareLine(this);
+        if (lastEnd != null) d.append('\n').append(lastEnd);
         String refused = Prefs.castRefusedText(this);
         if (refused != null) d.append("\nLast refused (TV busy): ").append(refused);
         int sleepMin = Prefs.sleepAfterMinutes(this);

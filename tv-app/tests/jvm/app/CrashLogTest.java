@@ -103,6 +103,22 @@ public final class CrashLogTest {
         ok(read(new File(d1, CrashLog.MEETINGS)).contains("stopped unexpectedly"), "meeting summary says it stopped unexpectedly");
         eq(0, CrashLog.problems7d(d1, now + 8L * 24 * 3600 * 1000), "problems7d forgets after 7 days");
 
+        System.out.println("-- 5.1: who shared is in the breadcrumb, the summary and the unclean-end text");
+        File dw = Files.createTempDirectory("otv-who").toFile();
+        CrashLog.Meeting mw = new CrashLog.Meeting(8, "laptop", started, "webrtc", "");
+        mw.who = "Nikhil Diwakar";
+        CrashLog.writeBreadcrumb(dw, one(mw), alive, 0);
+        ok(read(new File(dw, CrashLog.MEETING)).contains("|Nikhil Diwakar"), "breadcrumb has the name");
+        CrashLog.Meeting backW = CrashLog.Meeting.parse(mw.line());
+        ok(backW != null && "Nikhil Diwakar".equals(backW.who), "breadcrumb line round trip");
+        CrashLog.Meeting old10 = CrashLog.Meeting.parse("m=3|laptop|" + started + "|webrtc||83|0|0|0|0");
+        ok(old10 != null && old10.who.isEmpty(), "a 5.0 breadcrumb (10 fields) still parses");
+        CrashLog.Unclean uw = CrashLog.uncleanEnd(dw, now, "83", 0, null);
+        ok(uw != null && "Nikhil Diwakar".equals(uw.who) && uw.text.contains("by Nikhil Diwakar"), "unclean end names who shared: " + (uw == null ? "" : uw.text));
+        ok(read(new File(dw, CrashLog.MEETINGS)).contains("laptop, webrtc, by Nikhil Diwakar"), "meeting summary names who shared");
+        ok(CrashLog.meetingLine(new CrashLog.Meeting(9, "phone", started, "native", ""), alive, "ended: x").contains("phone, native  "),
+                "no name: the summary is as before");
+
         System.out.println("-- unclean end with Android's exit reason and a frozen screen");
         CrashLog.writeBreadcrumb(d1, one(m), alive, 12000);
         List<CrashLog.Exit> exits = new ArrayList<>();

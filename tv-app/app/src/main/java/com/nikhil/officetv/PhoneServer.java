@@ -256,6 +256,9 @@ final class PhoneServer {
         volatile boolean attached;
         private volatile Runnable onEnd;
         private volatile Runnable onConfig;
+        /** 5.1+ phones: the phone's name (DEVICE), "" until it came (older phones never send it). */
+        private volatile String deviceName = "";
+        private volatile Runnable onDevice;
         final long startedMs = SystemClock.elapsedRealtime();
         final String peer;
         volatile int received, dropped;
@@ -291,6 +294,9 @@ final class PhoneServer {
                         case MirrorProtocol.T_AUDIO:
                             onAudio(m.payload);
                             break;
+                        case MirrorProtocol.T_DEVICE:
+                            onDeviceMessage(MirrorProtocol.deviceName(m.payload));
+                            break;
                         case MirrorProtocol.T_BYE:
                             reason = "bye";
                             ended = true;
@@ -325,6 +331,26 @@ final class PhoneServer {
             }
             DebugHooks.event("phone=config " + c.width + "x" + c.height + " rotation=" + c.rotation);
             if (cb != null) cb.run();
+        }
+
+        /** The phone said its name (5.1+): the mirror screen shows "<name> is sharing". */
+        private void onDeviceMessage(String name) {
+            if (name.isEmpty() || name.equals(deviceName)) return;
+            deviceName = name;
+            DebugHooks.event("phone=device name=" + name);
+            Runnable cb = onDevice;
+            if (cb != null) cb.run();
+        }
+
+        /** The phone's name ("" if it sent none). */
+        String deviceName() {
+            return deviceName;
+        }
+
+        /** Runs cb (on the socket thread) when the phone's name arrives, and at once if it is already known. */
+        void setDeviceListener(Runnable cb) {
+            onDevice = cb;
+            if (cb != null && !deviceName.isEmpty()) cb.run();
         }
 
         /** New sound format: a new player replaces the old one. A bad AUDIO_CONFIG only turns the sound off. */

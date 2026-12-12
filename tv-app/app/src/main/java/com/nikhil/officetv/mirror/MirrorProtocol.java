@@ -34,6 +34,8 @@ import javax.crypto.spec.SecretKeySpec;
  *   AUDIO_CONFIG phone -> TV  sampleRate u32 | channels u8 (1, 2) | encoding u8 (AUDIO_PCM16)   (sound follows)
  *   AUDIO   phone -> TV  pts i64 (microseconds) | PCM 16-bit little-endian, channels interleaved
  *   CAPS    TV -> phone  flags u8 (CAP_AUDIO): sent right after the handshake by TVs that can play sound (3.5+)
+ *   DEVICE  phone -> TV  the phone's name, UTF-8, at most 40 characters (5.1+): sent right after the handshake; the
+ *                        TV shows "<name> is sharing"
  * A receiver ignores message types it does not know, so older TVs simply show the video without sound; a phone
  * sends sound only to a TV that announced CAP_AUDIO.
  * </pre>
@@ -60,6 +62,10 @@ public final class MirrorProtocol {
     public static final int T_AUDIO_CONFIG = 6;
     public static final int T_AUDIO = 7;
     public static final int T_CAPS = 8;
+    /** 5.1+: the phone's name (TVs before 5.1 ignore it, like every type they do not know). */
+    public static final int T_DEVICE = 9;
+    /** At most this many characters of a DEVICE name are kept. */
+    public static final int DEVICE_NAME_MAX = 40;
 
     /** CAPS flag: this TV plays AUDIO. */
     public static final int CAP_AUDIO = 1;
@@ -357,6 +363,54 @@ public final class MirrorProtocol {
     /** CAPS payload of a TV with the given flags. */
     public static byte[] capsPayload(int flags) {
         return new byte[] {(byte) flags};
+    }
+
+    /** DEVICE payload: the phone's name, cleaned (deviceName), UTF-8. */
+    public static byte[] devicePayload(String name) {
+        try {
+            return cleanDeviceName(name).getBytes("UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            return new byte[0];
+        }
+    }
+
+    /** The phone's name from a DEVICE payload, cleaned; "" if none. */
+    public static String deviceName(byte[] p) {
+        if (p == null || p.length == 0 || p.length > 1024) return "";
+        try {
+            return cleanDeviceName(new String(p, "UTF-8"));
+        } catch (UnsupportedEncodingException e) {
+            return "";
+        }
+    }
+
+    /**
+     * One line, single spaces, no control, invisible or direction-changing characters, at most DEVICE_NAME_MAX
+     * characters (not cutting a surrogate pair); "" if nothing is left.
+     */
+    public static String cleanDeviceName(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder();
+        boolean space = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean invisible = (c >= '\u200b' && c <= '\u200f') || (c >= '\u2028' && c <= '\u202e')
+                    || (c >= '\u2060' && c <= '\u206f') || c == '\ufeff' || (c >= '\ufff9' && c <= '\ufffb');
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c) || invisible) {
+                space = b.length() > 0;
+                continue;
+            }
+            if (space) b.append(' ');
+            space = false;
+            b.append(c);
+        }
+        String v = b.toString();
+        if (v.length() > DEVICE_NAME_MAX) {
+            int end = DEVICE_NAME_MAX;
+            if (Character.isHighSurrogate(v.charAt(end - 1))) end--;
+            v = v.substring(0, end).trim();
+        }
+        return v;
     }
 
     /** Flags of a CAPS payload (0 if empty). */

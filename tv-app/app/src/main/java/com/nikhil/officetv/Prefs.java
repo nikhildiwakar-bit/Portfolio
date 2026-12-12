@@ -28,13 +28,38 @@ final class Prefs {
 
     /** Why the last screen share on this TV ended, and when (shown on the home screen). */
     static void lastCastEnd(Context c, String reason) {
-        lastCastEnd(c, reason, System.currentTimeMillis());
+        lastCastEnd(c, reason, System.currentTimeMillis(), "");
+    }
+
+    /** Office TV 5.1: the same with who shared (the presenter's name, "" if the website did not send one). */
+    static void lastCastEnd(Context c, String reason, String who) {
+        lastCastEnd(c, reason, System.currentTimeMillis(), who);
     }
 
     /** Office TV 4.9: the same with the time it ended (a share found at the next start ended earlier). */
-    static void lastCastEnd(Context c, String reason, long at) {
+    static void lastCastEnd(Context c, String reason, long at, String who) {
+        String w = Presenter.cleanName(who);
         p(c).edit().putString("last_cast_end", reason == null ? "" : reason)
-                .putLong("last_cast_end_at", at).apply();
+                .putLong("last_cast_end_at", at).putString("last_cast_by", w == null ? "" : w).apply();
+    }
+
+    /**
+     * The home screen's line about the last share: "Last share: Nikhil Diwakar, ended 11:47 (the laptop stopped
+     * sharing)" (5.1: who shared, when the website sent a name), else "Last share ended: <reason> at 11:47"; null if none.
+     */
+    static String lastShareLine(Context c) {
+        return lastShareLine(p(c).getString("last_cast_end", null), p(c).getLong("last_cast_end_at", 0),
+                p(c).getString("last_cast_by", ""));
+    }
+
+    static String lastShareLine(String r, long at, String who) {
+        String text = lastCastEndText(r, at);
+        if (text == null) return null;
+        String w = Presenter.cleanName(who);
+        if (w == null) return "Last share ended: " + text;
+        String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(at));
+        String why = text.substring(0, text.length() - (" at " + time).length());
+        return "Last share: " + w + ", ended " + time + " (" + why + ")";
     }
 
     /** "<plain reason> at 14:32", or null if no share has ended yet. */

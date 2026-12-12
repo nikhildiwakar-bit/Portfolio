@@ -356,6 +356,8 @@ final class CrashLog {
         final String kind;
         final long started;
         volatile String path, decoder, webview = "";
+        /** Office TV 5.1: who is sharing (the presenter's name, or the phone's name), "" if not known. */
+        volatile String who = "";
         volatile long ramMb;
         volatile boolean lowRam;
         volatile int stalls;
@@ -371,7 +373,7 @@ final class CrashLog {
 
         String line() {
             return "m=" + id + "|" + kind + "|" + started + "|" + path + "|" + decoder + "|" + field(webview) + "|" + ramMb
-                    + "|" + (lowRam ? 1 : 0) + "|" + stalls + "|" + longestStallMs;
+                    + "|" + (lowRam ? 1 : 0) + "|" + stalls + "|" + longestStallMs + "|" + field(who);
         }
 
         static Meeting parse(String line) {
@@ -385,6 +387,7 @@ final class CrashLog {
                 m.lowRam = "1".equals(p[7]);
                 m.stalls = Integer.parseInt(p[8]);
                 m.longestStallMs = Long.parseLong(p[9]);
+                if (p.length > 10) m.who = p[10]; // 5.1+ (older breadcrumbs have 10 fields)
                 return m;
             } catch (NumberFormatException e) {
                 return null;
@@ -392,7 +395,7 @@ final class CrashLog {
         }
 
         String what() {
-            return kind + ", " + path + (decoder.isEmpty() ? "" : " " + decoder);
+            return kind + ", " + path + (decoder.isEmpty() ? "" : " " + decoder) + (who.isEmpty() ? "" : ", by " + who);
         }
     }
 
@@ -444,6 +447,24 @@ final class CrashLog {
         if (m == null) return;
         m.path = word(path);
         if (decoder != null && !decoder.isEmpty()) m.decoder = field(decoder);
+        final Context a = diagApp;
+        inBackground(() -> {
+            File d = dir(a);
+            if (d != null) beatNow(d, System.currentTimeMillis());
+        });
+    }
+
+    /**
+     * Office TV 5.1: who is sharing in this meeting (the presenter's name from the laptop, or the phone's name; never
+     * an e-mail address), for the breadcrumb, the meeting summary and the Problem report.
+     */
+    static void meetingPresenter(long id, String who) {
+        Meeting m;
+        synchronized (MEET) {
+            m = ACTIVE.get(id);
+        }
+        if (m == null) return;
+        m.who = field(who);
         final Context a = diagApp;
         inBackground(() -> {
             File d = dir(a);
@@ -641,7 +662,7 @@ final class CrashLog {
             if (u == null) return;
             if (u.laptop) {
                 try {
-                    Prefs.lastCastEnd(a, u.rebooted ? "tv-restarted" : "unexpected", u.lastAlive);
+                    Prefs.lastCastEnd(a, u.rebooted ? "tv-restarted" : "unexpected", u.lastAlive, u.who);
                 } catch (RuntimeException ignored) {
                 }
             }
@@ -659,6 +680,8 @@ final class CrashLog {
         final long started, lastAlive;
         final boolean laptop, rebooted;
         final String text;
+        /** 5.1: who shared from the laptop ("" if not known). */
+        String who = "";
 
         Unclean(long started, long lastAlive, boolean laptop, boolean rebooted, String text) {
             this.started = started;
@@ -732,7 +755,9 @@ final class CrashLog {
         String text = oneLine(b.toString());
         if (crash == null) appendProblem(dir, alive, rebooted ? "tv-restarted" : "unexpected", text);
         for (Meeting m : ms) appendMeeting(dir, meetingLine(m, alive, rebooted ? "stopped: the TV restarted" : "stopped unexpectedly"));
-        return new Unclean(first.started, alive, laptop, rebooted, text);
+        Unclean u = new Unclean(first.started, alive, laptop, rebooted, text);
+        for (Meeting m : ms) if ("laptop".equals(m.kind) && !m.who.isEmpty()) u.who = m.who;
+        return u;
     }
 
     /** Wall-clock time of the TV's last boot, 0 if unknown. */
@@ -1017,6 +1042,9 @@ final class CrashLog {
         }
         try {
             h.append("TV name: ").append(Prefs.tvName(a)).append('\n');
+            // 5.1: who put the last screen on this TV ("Last share: Nikhil Diwakar, ended 11:47 (...)").
+            String last = Prefs.lastShareLine(a);
+            if (last != null) h.append(last).append('\n');
         } catch (RuntimeException ignored) {
         }
         String r = d == null ? h.toString() : buildReport(h.toString(), d, System.currentTimeMillis());

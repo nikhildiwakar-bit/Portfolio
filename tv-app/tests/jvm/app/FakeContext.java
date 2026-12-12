@@ -14,7 +14,7 @@ import java.util.Set;
  * A Context for the JVM tests: its own files folder and in-memory SharedPreferences; no system services (null).
  * Enough for Prefs and CrashLog (tests/jvm/run.sh compiles the app sources against Robolectric's android-all jar).
  */
-final class FakeContext extends ContextWrapper {
+class FakeContext extends ContextWrapper {
     final File files;
     final Prefs prefs = new Prefs();
 

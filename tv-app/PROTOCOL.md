@@ -121,7 +121,7 @@ as is. Office TV 3.0 has two commands:
 | `cmd` | `args` | ack |
 |---|---|---|
 | `ping` | `{}` | `ok:true`, `msg` "The TV is online.", `data` = status object |
-| `cast` | `{action:"start"\|"stop", session, owner?, ticket?}` (session: 12–32 chars `[a-z0-9]`; owner, 4.9+, optional: a random per-browser id, 8–64 chars `[A-Za-z0-9_-]`; ticket, 4.9+ line mode: the laptop's ticket from `queue join`) | see §8 and §11; `start` acks carry the status object in `data` |
+| `cast` | `{action:"start"\|"stop", session, owner?, ticket?, presenter?}` (session: 12–32 chars `[a-z0-9]`; owner, 4.9+, optional: a random per-browser id, 8–64 chars `[A-Za-z0-9_-]`; ticket, 4.9+ line mode: the laptop's ticket from `queue join`; presenter, 5.1+, optional: who is sharing, §13) | see §8 and §11; `start` acks carry the status object in `data` |
 | `queue` | 4.9+: `{action:"join"\|"beat"\|"leave", ticket, name?, mqtt?}` | see §11 |
 
 **Every other command** (including `open`, `youtube`, `key`, `volume`, `apps`, `app`, `file`, `screen`,
@@ -158,6 +158,7 @@ Status object:
 | `lastProblem` | 4.9+: the last problem recorded on the TV, `"yyyy-MM-dd HH:mm <kind>"` in the TV's local time (at most 160 chars), `""` if none. Kinds: `unexpected`, `tv-restarted`, `renderer-crashed`, `renderer-killed`, `crash`, `native-crash`, `anr`, `low-memory`, `webview-update`, `killed` (README, "Problem report"). |
 | `problems7d` | 4.9+: number of problems in the last 7 days (int). The details are on the TV's Problem report. |
 | `sos` | 5.0+: `"active"` while an earthquake SOS or drill is on the TV (§12), else `""`. `features` lists `"sos"`. |
+| `presenter` | 5.1+: the name of who is sharing right now (§13): the laptop's presenter while a cast screen is open, else the mirroring phone's name, else `""`. The name only, never the e-mail. |
 
 Both fields are additive: older websites ignore them, older apps never send them. They never contain the TV code,
 the phone secret or session ids.
@@ -198,7 +199,8 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
    opens a second event stream on the topic, creates the `RTCPeerConnection`, adds the tracks and a data
    channel `otv`, creates the offer and **waits for ICE gathering to complete** (max 4 s), so one offer
    carries every candidate (no trickle ICE).
-2. Laptop → TV command `{"cmd":"cast","args":{"action":"start","session":<random 16 chars>}}`.
+2. Laptop → TV command `{"cmd":"cast","args":{"action":"start","session":<random 16 chars>}}` (5.1+ websites add
+   `"presenter":{"name":"Nikhil Diwakar","email":"nikhil.diwakar@fsksurat.in","source":"chrome"}`, §13).
 3. **TV app** opens `CastActivity` and loads
    `https://fs-office-tv.up.railway.app/receive.html#s=<session>&code=<TV code>[&relay=<url>]`
    (`relay` only when not the default; its value is URI-encoded). The URL is fixed in the app (the laptop
@@ -256,6 +258,11 @@ network); the relay only carries a few encrypted signaling messages. Code: `tv/c
   In line mode (§11) `QueueManager.admit` decides with the line's order around it and adds QUEUED (a waiting laptop
   gets its place, nothing opens). Back on the remote always frees the TV (in line mode it takes two presses).
 - Full screen (immersive), black, screen kept on, hardware accelerated; the screen is woken from standby.
+- 5.1+: who is sharing, as native views over the picture (§13): "<Name> is sharing" and the e-mail (or "name typed on
+  the laptop") in a large pill at the top centre from the moment the screen opens until 10 s after the picture appears
+  (page state `playing`), then a small semi-transparent "<Name> is sharing" label in the top-right corner (below the
+  page's "TV camera on" pill) for the rest of the session. Without `presenter` (websites before 5.1): "Laptop is
+  sharing" for 5 s once the picture appears, then nothing.
   A native "Getting ready…" is shown until the receiver page has drawn; the page then shows its own
   "Waiting for the laptop…".
 - **Back** on the remote (or Esc), the laptop's stop, `OfficeTvCast.close()` or a problem message timing out
@@ -333,7 +340,7 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   bandwidth ramps up), then `{"state":"on"}`; `{"state":"off"}` when stopped, or
   `{"state":"error","msg":…}` with a plain-English reason. The TV shows "TV camera on" (top right) the whole
   time; the camera is released when the laptop says off, the share ends, or the page closes.
-- The website shows a "TV camera" panel (preview, Turn on / Turn off). With the **Office TV Camera** extension,
+- The website shows a "TV camera" panel (preview, Turn on / Turn off). With the **Office TV Helper** extension (1.0 was called "Office TV Camera"),
   meeting tabs list a camera called "Office TV camera" while a share with a camera-capable TV runs. Picking it
   turns the TV camera on and passes the picture to the meeting over a WebRTC link inside the laptop
   (`{otvcam:…}` window messages, see `tv/tvcam.js`); the meeting stopping its camera turns it off again (if a
@@ -363,6 +370,11 @@ instead of the laptop's. Code: `tv/cast.js` (`CastSender.setCamera`, `CastReceiv
   (stereo 48 kHz 16-bit, amplitude 12000, `USAGE_MEDIA`, capture allowed) for up to 30 s on its own thread
   (`ms=0` stops it; a new tone replaces the one playing) and logs `tone=start|done|replaced|error`.
 
+- 5.1 (who is sharing, §13): `OTV_TEST cast=presenter name=<name> source=<chrome|typed> email=<yes|no> session=<s>` when a
+  cast screen opens with a presenter (`cast=presenter none session=<s>` without one), `cast=presenter corner session=<s>`
+  when the large banner becomes the corner label, `phone=device name=<name>` (TV: a phone said its name) and
+  `phone=presenter name=<name> source=phone email=no`. `GET /api/status` adds `lastShare` (the home screen's "Last
+  share: <name>, ended HH:MM (...)" line, `""` before the first share); the Problem report has the same line.
 - 5.0 (SOS, §12): `OTV_TEST sos=listener topic=…`, `sos=listening brokers=<n>/<total>[ ntfy]`,
   `sos=message kind=<k> result=<STARTED|REPLACED|CLEARED|RECORDED|DUPLICATE|TOO_OLD|FUTURE|ALREADY_CLEARED|OLDER|LOWER_PRIORITY> retained=<b> via=<mqtt|ntfy|debug-api>`,
   `sos=ignored reason=malformed|signature`, `sos=open screen=<S>`, `sos=screen resumed screen=<S>`, `sos=screen closed`,
@@ -418,8 +430,11 @@ handshake and at most 4 handshakes at a time, and accepts one phone at a time.
 | 5 | KEYREQ | TV → phone | empty: send a key frame now (decoder (re)started, or frames were dropped) |
 | 6 | AUDIO_CONFIG | phone → TV | sampleRate u32 · channels u8 (1, 2) · encoding u8 (1 = PCM16). Sound follows: sent before the first AUDIO message (3.5+). A new one replaces the format; a bad one only turns the sound off. |
 | 7 | AUDIO | phone → TV | pts i64 (µs) · PCM 16-bit little-endian, channels interleaved (3.5+) |
+| 8 | CAPS | TV → phone | flags u8 (1 = the TV plays AUDIO); sent right after the handshake (3.5+) |
+| 9 | DEVICE | phone → TV | the phone's name, UTF-8, at most 40 characters (5.1+): Settings > About phone > Device name, else maker and model. Sent once, right after the handshake; the TV shows "<name> is sharing" like a laptop's presenter (§13). |
 
-A receiver ignores message types it does not know, so older TVs (3.3, 3.4) simply show the video without sound.
+A receiver ignores message types it does not know, so older TVs (3.3, 3.4) simply show the video without sound, and TVs
+before 5.1 skip DEVICE. A phone before 5.1 sends no DEVICE: the TV then shows no name.
 
 **Latency rules.** Phone: hardware H.264 encoder with Surface input, long side ≤ 1920 (aspect kept, even or
 16-aligned sides as the codec requires), ~8 Mbit/s (scaled down for smaller sizes), 60 fps (30 on weak devices),
@@ -631,3 +646,52 @@ never cleared, on a TV that did not see its clear". A 6-digit PIN does not stop 
 admin QR code (150,000 PBKDF2 iterations make it slower, not impossible): the QR code must be handled like the key
 itself.
 
+## 13. Who is sharing (Office TV 5.1)
+
+The TV shows who put their screen on it, from the laptop's Google account, with **no login**: no "Sign in with Google",
+no OAuth, no server of our own. Code: `tv/presenter.js` (website), `tv/camera-extension/` (the "Office TV Helper"
+extension, 1.1), `Presenter.java`, `PresenterBanner.java`, `CastActivity`, `Commands.cast`, `PhoneMirrorActivity` (TV).
+
+**Where the name comes from (website).**
+
+1. The **Office TV Helper** browser extension (1.0 was "Office TV Camera"; schools force-install it on Chromebooks with
+   Google Admin, README). Its `site-bridge.js` runs only on the Office TV website (`https://fs-office-tv.up.railway.app/*`,
+   and `localhost` for development) and marks the page `<html data-otv-helper="1.1">`. The page asks
+   `window.postMessage({otvcam:'site', type:'whoami', id})` (id: 8–40 `[a-z0-9]`); the bridge passes it to the
+   extension's background, which checks the sender's origin again and calls
+   `chrome.identity.getProfileUserInfo({accountStatus:'ANY'})` (permissions `identity`, `identity.email`). The answer
+   `{otvcam:'ext', type:'whoami', id, email}` (`email` `""` when Chrome has no signed-in account) is posted to that window
+   only, with the page's own origin as the target. Any other site gets no `data-otv-helper` mark and no answer; meeting
+   tabs (`meeting-bridge.js`) cannot ask.
+2. Without the extension, or without a Chrome account: an optional **Your name on the TV** field on the home card
+   (remembered in `localStorage` key `officetv.name`, the same key as the line's name field).
+
+The page asks once when it opens and once more at the Share click; it waits for the answer at most **800 ms**, and only
+while an extension that can answer is present (no extension: no wait at all). The display name from an e-mail: the part
+before `@` without a `+tag`, split on `.` `_` `-`, digits-only parts dropped, each part capitalised
+(`nikhil.diwakar@fsksurat.in` → "Nikhil Diwakar"; only digits: the part before `@`).
+
+**`args.presenter`** of `cast start` (also given to `queue join` as `name`, §11):
+
+| Field | Rule |
+|---|---|
+| `name` | 1–40 characters, single spaces, no control, invisible (U+200B–U+200F, U+2060–U+206F, U+FEFF) or direction-changing (U+2028–U+202E) characters. From Chrome: the name from the e-mail. |
+| `email` | only with `source:"chrome"`: lower case, at most 80 characters, `user@host.tld` shape; otherwise left out. |
+| `source` | `"chrome"` (the extension) or `"typed"` (the field). The TV treats anything else as `"typed"`. |
+
+The website leaves `presenter` out when there is no name. The largest `cast start` with a presenter (40 three-byte
+characters, an 80-character e-mail, a 32-character session, ticket and a 64-character owner) is under 1,000 bytes as an
+envelope. TVs before 5.1 ignore the field.
+
+**TV.** `Commands.cast` cleans it (`Presenter.from`: the same rules, `Prefs.cleanName` for the name) and passes it to
+`CastActivity` as intent extras (`cast_presenter_name`, `cast_presenter_email`, `cast_presenter_source`), where it is cleaned
+again. The cast screen shows the banner (§8); the status has `presenter` (the name). The name (never the e-mail) goes into
+the meeting breadcrumb and summary (`CrashLog`: "laptop, webrtc, by Nikhil Diwakar"), the Problem report and the home
+screen's last line ("Last share: Nikhil Diwakar, ended 11:47 (the laptop stopped sharing)"; prefs `last_cast_by`), so
+the person in charge can see later who put a screen on the TV. In line mode a laptop that joined without a name gets the
+presenter's name on the line panel and dashboard. Phones (5.1+) send their name in DEVICE (§10); the mirror screen shows
+"<name> is sharing" / "Android phone" the same way.
+
+**Trust.** The name is what the laptop says: anyone who knows the TV code can send any name (a typed name is shown as
+"name typed on the laptop"). The extension's e-mail is the Chrome profile's account; on a managed Chromebook that is the
+school account the person signed in with. It is a label for the people in the room, not an authentication.

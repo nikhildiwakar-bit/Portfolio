@@ -78,6 +78,11 @@ body.unsupported .help { display: none; }
 .home .fine { margin: 2px 0 0; }
 .home .notice { margin: 0; }
 .home .field-err { text-align: center; }
+/* Office TV 5.1: the name the TV shows (no login: typed here, or from the Office TV Helper extension) */
+.name-field { display: grid; gap: 6px; margin-top: 2px; }
+.name-field input { height: 44px; }
+.name-field .opt { font-weight: 500; color: var(--muted); }
+.home .who { margin: 0; }
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px 20px; min-width: 0; }
 @media (min-width: 480px) { .card { padding: 30px 28px; } }
@@ -277,6 +282,11 @@ footer .ic { width: 16px; height: 16px; }
             <span class="spin" aria-hidden="true"></span><svg class="ic"><use href="#i-cast"/></svg><span id="shareLabel">Share screen</span>
           </button>
           <p class="fine" id="codeNote">The code is on the TV. It changes after each meeting.</p>
+          <div class="name-field" id="nameField">
+            <label for="myName">Your name on the TV <span class="opt">(optional)</span></label>
+            <input id="myName" type="text" maxlength="40" autocomplete="name" placeholder="For example Ravi Kumar">
+          </div>
+          <p class="fine who" id="whoLine" hidden>The TV will show <strong id="whoText"></strong> (your Chrome account).</p>
         </form>
       </section>
 
@@ -324,7 +334,7 @@ footer .ic { width: 16px; height: 16px; }
             <video id="camPreview" class="cam-preview" muted autoplay playsinline disablepictureinpicture aria-label="The TV camera" hidden></video>
             <button class="btn btn-sound" type="button" id="camBtn"><svg class="ic"><use href="#i-camera"/></svg><span id="camBtnLabel">Turn on TV camera</span></button>
             <p class="cam-how" id="camHow" hidden>In the meeting, open the camera settings and choose <b>Office TV camera</b>. The TV camera turns on by itself.</p>
-            <p class="cam-how" id="camGet">To use it in a meeting, add the Office TV Camera extension to Chrome once (see “TV camera in a meeting” under Help).</p>
+            <p class="cam-how" id="camGet">To use it in a meeting, add the Office TV Helper extension to Chrome once (see “TV camera in a meeting” under Help).</p>
           </div>
           <p class="fine">Keep this tab open while you share. Closing it stops sharing.</p>
           <div class="conn" id="connInfo" hidden>
@@ -349,7 +359,8 @@ footer .ic { width: 16px; height: 16px; }
       <div><h3>Many laptops in a line</h3><p>If the TV shows personal codes like 4821-37, type one of them. You wait for your turn, and your screen appears by itself when the person before you stops.</p></div>
       <div><h3>Same Wi-Fi</h3><p>Connect the laptop to the same Wi-Fi as the TV. The picture goes straight from the laptop to the TV.</p></div>
       <div><h3>Sound on the TV</h3><p>Share a Chrome tab with “Also share tab audio” on. The sound plays on the TV only, not on the laptop.</p></div>
-      <div id="camera"><h3>TV camera in a meeting</h3><p>If the TV has a camera, your Google Meet, Zoom or Teams call can use it while you share. Add the Office TV Camera extension to Chrome once: unzip it, open <b>chrome://extensions</b>, turn on Developer mode and choose <b>Load unpacked</b>. Then pick <b>Office TV camera</b> in the meeting’s camera settings.</p><p class="help-links"><a class="btn btn-sound" id="camZip" href="camera-extension.zip" download>Download the extension</a> <a class="btn btn-sound" id="camTest" href="camera-test.html" target="_blank" rel="noopener">Test the TV camera</a></p></div>
+      <div id="camera"><h3>TV camera in a meeting</h3><p>If the TV has a camera, your Google Meet, Zoom or Teams call can use it while you share. Add the Office TV Helper extension to Chrome once: unzip it, open <b>chrome://extensions</b>, turn on Developer mode and choose <b>Load unpacked</b> (on school Chromebooks IT installs it for everyone). Then pick <b>Office TV camera</b> in the meeting’s camera settings.</p><p class="help-links"><a class="btn btn-sound" id="camZip" href="camera-extension.zip" download>Download the extension</a> <a class="btn btn-sound" id="camTest" href="camera-test.html" target="_blank" rel="noopener">Test the TV camera</a></p></div>
+      <div><h3>Your name on the TV</h3><p>When you share, the TV shows who is sharing. With the Office TV Helper extension it shows the name and e-mail of the Google account signed in to Chrome. Without it, type your name in “Your name on the TV” (optional; this browser remembers it). There is no login.</p></div>
       <div><h3>First time on a Mac?</h3><p>macOS may ask you to allow Screen Recording for your browser in System Settings. Allow it, then reopen the browser.</p></div>
     </div>
   </section>
@@ -359,6 +370,6 @@ footer .ic { width: 16px; height: 16px; }
     <span>End-to-end encrypted. Your screen goes straight from this browser to the TV.</span>
   </footer>
 </div>
-<script type="module" src="app.js?v=22"></script>
+<script type="module" src="app.js?v=23"></script>
 </body>
 </html>

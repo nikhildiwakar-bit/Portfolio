@@ -100,6 +100,9 @@ final class Commands implements RelayClient.SlotHandler {
         // Line mode (4.9+): the laptop's ticket from "queue join" ("" from older websites).
         String ticket = args.optString("ticket", "");
         if (!QueueManager.validTicket(ticket)) ticket = "";
+        // 5.1+ websites: who is sharing ({name, email?, source}); null from older websites (the TV then shows
+        // "Laptop is sharing" for a moment).
+        Presenter presenter = presenter(args);
         // The one decision (a meeting on screen that is still live, or a phone, keeps the TV; in line mode also the
         // line's order), after waiting a moment for the share on screen to end: "Share again with sound" says bye,
         // then starts again ~300 ms later.
@@ -113,7 +116,7 @@ final class Commands implements RelayClient.SlotHandler {
             default:
                 break;
         }
-        JSONObject r = open(session, owner, ticket, from);
+        JSONObject r = open(session, owner, ticket, presenter, from);
         if (!r.optBoolean("ok", false)) {
             QueueManager.startFailed(session);
             // A planned after-meeting code renewal waited for this start; it did not happen, so it may go ahead.
@@ -127,14 +130,15 @@ final class Commands implements RelayClient.SlotHandler {
     }
 
     /** Opens the receiver for an admitted "cast start" (the line knows this person presents now). */
-    private JSONObject open(String session, String owner, String ticket, RelayClient.Origin from) throws JSONException {
-        QueueManager.started(session, ticket);
+    private JSONObject open(String session, String owner, String ticket, Presenter presenter, RelayClient.Origin from)
+            throws JSONException {
+        QueueManager.started(session, ticket, presenter == null ? "" : presenter.name);
         // An engine that is known to be too old still gets the cast screen, which explains it on the TV too.
         String engine = WebViewInfo.problem(ctx);
         // A personal code (line mode): the receiver listens with that laptop's key, so only that laptop can signal it.
         String receiverCode = from != null && from.personal() ? from.code : code != null ? code : Prefs.pairCode(ctx);
         String url = CastActivity.receiverUrl(session, receiverCode, Prefs.relayUrl(ctx), Qr.lanAddress());
-        Intent i = CastActivity.intent(ctx, url, session, owner, ticket);
+        Intent i = CastActivity.intent(ctx, url, session, owner, ticket, presenter);
         CastActivity.expect(session, owner);
         Actions.wake(ctx);
         try {
@@ -164,6 +168,11 @@ final class Commands implements RelayClient.SlotHandler {
                     + "then share again.");
         }
         return withData(Actions.result(true, "The TV is ready to show your screen."), status(ctx));
+    }
+
+    /** args.presenter of "cast start" (Office TV 5.1), cleaned; null if absent or without a usable name. */
+    static Presenter presenter(JSONObject args) {
+        return args == null ? null : Presenter.from(args.optJSONObject("presenter"));
     }
 
     /** "cast start" refused because the TV is busy: nothing was opened; logged for the next field report. */
@@ -234,9 +243,21 @@ final class Commands implements RelayClient.SlotHandler {
         o.put("tvId", Prefs.tvId(c));
         // 5.0+ (additive): "active" while an earthquake SOS or drill is on this TV, else "".
         o.put("sos", SosManager.status());
+        // 5.1+ (additive): who shares on this TV right now (the name only, never the e-mail), "" if nobody or unknown.
+        o.put("presenter", presenterStatus());
         putProblems(o, c);
         lineStatus(c, o, features);
         return o;
+    }
+
+    /** The status "presenter": the laptop's presenter while casting, else the mirroring phone's name, else "". */
+    static String presenterStatus() {
+        String p = CastActivity.presenterName();
+        if (p.isEmpty()) {
+            PhoneServer.Session s = PhoneServer.current();
+            if (s != null) p = s.deviceName();
+        }
+        return p;
     }
 
     /** 4.9+ line mode: "queue" (the TV knows the "queue" command), the mode and how many laptops are in the line. */

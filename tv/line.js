@@ -14,6 +14,10 @@
 // the MQTT brokers only, unless no broker connects within 3 s (then ntfy too). onturn() fires once per call: the page
 // starts sharing with the stream it picked when it joined (CastSender.start(stream, {ticket})).
 import { TvLink, isSlotCode, newId } from './otv.js?v=5';
+import { cleanPersonName } from './presenter.js?v=1';
+
+// The same cleaning as the presenter's name on the TV (presenter.js, Office TV 5.1).
+export { cleanPersonName };
 
 export const JOIN_TIMEOUT_MS = 4000;
 /** A waiting page uses ntfy too only if no MQTT broker connected within this time. */
@@ -25,12 +29,6 @@ const FRESH_S = 300;
 /** A new ticket: 16 random base-36 characters (the page keeps it for the tab). */
 export function newTicket() {
     return newId(16);
-}
-
-/** Up to 40 characters, no control characters, single spaces (the TV cleans it again). */
-export function cleanPersonName(name) {
-    return String(name == null ? '' : name).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
-        .replace(/\s+/g, ' ').trim().slice(0, 40).trim();
 }
 
 export class LineClient {

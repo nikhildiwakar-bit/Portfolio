@@ -241,6 +241,15 @@ public class PhoneSendService extends Service {
             }
             socket = s;
             out = s.getOutputStream();
+            // 5.1+: the TV shows "<this phone's name> is sharing" (older TVs ignore the message). Nothing else writes yet.
+            String me = phoneName();
+            if (!me.isEmpty()) {
+                try {
+                    MirrorProtocol.writeMessage(out, MirrorProtocol.T_DEVICE, MirrorProtocol.devicePayload(me));
+                } catch (IOException e) {
+                    // The TV is closing (e.g. busy with a laptop): its BYE, read below, says why.
+                }
+            }
         } catch (ConnectException | NoRouteToHostException | SocketTimeoutException e) {
             closeQuietly(s);
             if (!running) return;
@@ -271,6 +280,23 @@ public class PhoneSendService extends Service {
         startSound();
         if (!running) return;
         setState(State.STREAMING, streamingMessage());
+    }
+
+    /** The name people gave this phone (Settings > About phone > Device name), else its maker and model. */
+    private String phoneName() {
+        String n = null;
+        try {
+            n = android.provider.Settings.Global.getString(getContentResolver(), "device_name");
+        } catch (RuntimeException ignored) {
+        }
+        n = MirrorProtocol.cleanDeviceName(n);
+        if (n.isEmpty()) {
+            String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER;
+            String model = Build.MODEL == null ? "" : Build.MODEL;
+            n = model.toLowerCase(java.util.Locale.US).startsWith(maker.toLowerCase(java.util.Locale.US)) ? model : maker + " " + model;
+            n = MirrorProtocol.cleanDeviceName(n);
+        }
+        return n;
     }
 
     private String streamingMessage() {

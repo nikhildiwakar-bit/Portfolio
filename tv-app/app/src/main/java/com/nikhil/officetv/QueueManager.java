@@ -408,9 +408,21 @@ final class QueueManager {
 
     /** An admitted "cast start" is opening its screen: that person presents now. */
     static void started(String session, String ticket) {
+        started(session, ticket, "");
+    }
+
+    /**
+     * The same, with the presenter's name from "cast start" (5.1+): a laptop that joined the line without a name shows
+     * it on the line panel and dashboard instead of "Laptop N".
+     */
+    static void started(String session, String ticket, String presenter) {
         if (!lineMode(app)) return;
         synchronized (LOCK) {
-            model().started(session, ticket);
+            LineModel m = model();
+            m.started(session, ticket);
+            String n = LineModel.cleanName(presenter);
+            LineModel.Entry e = ticket == null || ticket.isEmpty() ? null : m.find(ticket);
+            if (n != null && e != null && (e.name == null || e.name.isEmpty())) e.name = n;
         }
         DebugHooks.event("queue=present session=" + session);
         changed();

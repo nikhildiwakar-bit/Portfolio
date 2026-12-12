@@ -39,7 +39,7 @@
             }
             const tv = cams.find(d => d.deviceId === 'office-tv-camera');
             sel.value = keep && cams.some(d => d.deviceId === keep) ? keep : tv ? tv.deviceId : (cams[0] ? cams[0].deviceId : '');
-            say(tv ? '“Office TV camera” is in the list.' : 'No “Office TV camera” in the list. Share to the TV from Office TV first, and check that the Office TV Camera extension is on.', !tv);
+            say(tv ? '“Office TV camera” is in the list.' : 'No “Office TV camera” in the list. Share to the TV from Office TV first, and check that the Office TV Helper extension is on.', !tv);
         } catch (e) {
             say('The cameras could not be listed: ' + (e && e.message), true);
         } finally {

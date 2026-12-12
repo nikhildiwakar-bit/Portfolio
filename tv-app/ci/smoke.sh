@@ -375,6 +375,48 @@ else
         fail "third cast start -> ok=$CMD_OK \"$CMD_MSG\", resumed ${RESUMED:-nothing}"
     fi
     if [ "$(cast_count)" = 0 ]; then pass "no cast screen left behind"; else warn "cast screens still alive: $(cast_count)"; fi
+    if logged "cast=presenter none session=$S3"; then pass "an older website's share (no presenter): no name shown"; else warn "no 'cast=presenter none' log line for $S3"; fi
+
+    # Office TV 5.1: who is sharing. A cast start with args.presenter (the website's name from the laptop's Chrome
+    # account) shows "<name> is sharing" over the picture (OTV_TEST cast=presenter ...); the status names the presenter
+    # (never the e-mail); after the stop the home screen's "Last share" line and the Problem report name who shared.
+    go_home >/dev/null
+    S4=$(new_session)
+    PRESENTER='{"name":"  Nikhil   Diwakar ","email":"Nikhil.Diwakar@FSKSurat.in","source":"chrome"}'
+    api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"start\",\"session\":\"$S4\",\"presenter\":$PRESENTER}}" cast-start-presenter
+    if [ "$CMD_OK" = true ] && wait_until 15 resumed_is_cast; then
+        if wait_until 10 logged "cast=presenter name=Nikhil Diwakar source=chrome email=yes session=$S4"; then
+            pass "cast start with a presenter -> banner \"Nikhil Diwakar is sharing\" (name cleaned)"
+        else
+            fail "no 'cast=presenter name=Nikhil Diwakar source=chrome' log line: $(grep -oE 'OTV_TEST cast=presenter.*' "$LOGCAT_FILE" | tail -n 1)"
+        fi
+        p=$(status_field presenter)
+        if [ "$p" = "Nikhil Diwakar" ]; then pass "status.presenter = \"$p\" while casting"; else fail "status.presenter = \"$p\" (expected Nikhil Diwakar)"; fi
+        if grep -qi 'fsksurat' "$OUT/http/status-last.json" 2>/dev/null; then fail "the status contains the presenter's e-mail"; fi
+        sleep 2
+        screenshot 02-cast-presenter
+        api_cmd "{\"cmd\":\"cast\",\"args\":{\"action\":\"stop\",\"session\":\"$S4\"}}" cast-stop-presenter
+        wait_until 10 resumed_is_main || warn "after the presenter's stop: resumed ${RESUMED:-nothing}"
+        last=$(status_field lastShare)
+        case $last in
+            "Last share: Nikhil Diwakar, ended "*) pass "home screen line: \"$last\"" ;;
+            *) fail "status.lastShare = \"$last\" (expected \"Last share: Nikhil Diwakar, ended ...\")" ;;
+        esac
+        if [ "$(status_field presenter)" = "" ]; then pass "status.presenter empty after the share"; else fail "status.presenter still set after the share"; fi
+        if [ "$(http GET /api/report)" = 200 ] && grep -qF 'Last share: Nikhil Diwakar' "$HTTP_BODY"; then
+            pass "Problem report names who shared last"
+        else
+            fail "Problem report has no 'Last share: Nikhil Diwakar' line"
+        fi
+        if wait_until 10 eval '[ "$(http GET /api/report)" = 200 ] && grep -qF "by Nikhil Diwakar" "$HTTP_BODY"'; then
+            pass "Problem report's meeting summary: by Nikhil Diwakar"
+        else
+            warn "the meeting summary in the Problem report does not name Nikhil Diwakar yet"
+        fi
+        if grep -qi 'fsksurat' "$HTTP_BODY"; then fail "the Problem report contains the presenter's e-mail"; fi
+    else
+        fail "cast start with a presenter -> ok=$CMD_OK \"$CMD_MSG\", resumed ${RESUMED:-nothing}"
+    fi
 fi
 crash_scan "screen sharing"
 
