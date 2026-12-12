@@ -88,18 +88,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 21, target: default,     arch: x86,    grant: a11y }
-          - { api: 24, target: default,     arch: x86,    grant: a11y }
-          - { api: 26, target: default,     arch: x86_64, grant: a11y }
-          - { api: 29, target: default,     arch: x86_64, grant: a11y, phone: 1 }
-          - { api: 30, target: google_apis, arch: x86_64, grant: a11y, phone: 1 }
-          - { api: 33, target: google_apis, arch: x86_64, grant: a11y, phone: 1 }
-          - { api: 34, target: google_apis, arch: x86_64, grant: a11y, phone: 1 }
-          - { api: 30, target: android-tv,  arch: x86,    grant: a11y }
-          # The same APK on TVs where Android blocks the Accessibility service (what the 4.x "lite" jobs covered):
-          # only "Display over other apps" is granted.
-          - { api: 30, target: google_apis, arch: x86_64, grant: overlay }
-          - { api: 34, target: google_apis, arch: x86_64, grant: overlay }
+          - { api: 21, target: default,     arch: x86,    grant: overlay }
+          - { api: 24, target: default,     arch: x86,    grant: overlay }
+          - { api: 26, target: default,     arch: x86_64, grant: overlay }
+          - { api: 29, target: default,     arch: x86_64, grant: overlay, phone: 1 }
+          - { api: 30, target: google_apis, arch: x86_64, grant: overlay, phone: 1 }
+          - { api: 33, target: google_apis, arch: x86_64, grant: overlay, phone: 1 }
+          - { api: 34, target: google_apis, arch: x86_64, grant: overlay, phone: 1 }
+          - { api: 30, target: android-tv,  arch: x86,    grant: overlay }
+          # 5.0.1: no Accessibility service (Play Protect blocks sideloaded apps that declare one), so every job
+          # grants "Display over other apps", like the TVs do.
     name: api${{ matrix.api }}-${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.grant }}
     env:
       OTV_OUT: ci-out

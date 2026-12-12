@@ -315,14 +315,12 @@ public class MainActivity extends Activity {
         LinearLayout allow = vbox();
         allow.addView(ui.text("Allow Office TV to open automatically", 18, UiKit.FG, true), fill(0, 0, 0, ui.dp(4)));
         allowText = ui.text("Then your laptop screen (and an earthquake SOS) appears on the TV by itself, even while "
-                + "another app is open. Turn on Office TV in Accessibility settings, or allow “Display over other apps”.",
+                + "another app is open, and Office TV opens when the TV is switched on. Allow “Display over other apps”.",
                 15, UiKit.MUTED, false);
         allow.addView(allowText, fill(0, 0, 0, ui.dp(10)));
-        allowPrimary = ui.button("Open Accessibility settings", 15, true,
-                v -> openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        // 5.0.1: no Accessibility service any more (Play Protect blocks sideloaded apps that have one).
+        allowPrimary = ui.button("Allow “Display over other apps”", 15, true, v -> openOverlaySettings());
         allow.addView(allowPrimary, wrapLp());
-        allowSecondary = ui.button("Use “Display over other apps” instead", 15, false, v -> openOverlaySettings());
-        allow.addView(allowSecondary, wrapMargins(0, ui.dp(8), 0, 0));
         allowHint = ui.text("", 13, UiKit.MUTED, false);
         allowHint.setVisibility(View.GONE);
         allow.addView(allowHint, fill(0, ui.dp(8), 0, 0));
@@ -667,10 +665,9 @@ public class MainActivity extends Activity {
         boolean needAllow = needsAllow();
         allowSection.setVisibility(needAllow ? View.VISIBLE : View.GONE);
         String hint = settingsFailed
-                ? "This TV has no shortcut to that setting. Open the TV's Settings and look for Accessibility, "
-                        + "or Apps → Office TV → Display over other apps."
-                : allowSecondary != null && Build.VERSION.SDK_INT >= 33
-                        ? "If Android says “Restricted setting”, use the second button instead." : "";
+                ? "This TV has no shortcut to that setting. Open the TV's Settings → Apps → Office TV → "
+                        + "Display over other apps (or Special app access → Display over other apps)."
+                : "";
         put(allowHint, hint);
         allowHint.setVisibility(hint.isEmpty() ? View.GONE : View.VISIBLE);
         String engine = WebViewInfo.problem(this);

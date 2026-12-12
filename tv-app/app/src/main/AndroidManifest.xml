@@ -187,22 +187,8 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Optional (Office TV 5.0: the only APK; "Display over other apps" does the same where Android blocks this
-             service): lets Android 10+ open the cast and SOS screens on its own and bring Office TV to the front when
-             the TV is switched on. It receives no window content and performs no
-             actions; it only hears that a launcher window appeared (xml/a11y_config). -->
-        <service
-            android:name=".RemoteA11yService"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/a11y_config" />
-        </service>
+        <!-- Office TV 5.0.1: no Accessibility service. Google Play Protect blocks sideloaded apps that declare one
+             ("App blocked to protect your device"); "Display over other apps" opens the cast and SOS screens instead. -->
 
         <!-- Power-on (BOOT_COMPLETED, and QUICKBOOT_POWERON on TVs that start from a quick-boot image) brings
              Office TV to the front (AutoOpen); an app update only starts the service. -->
