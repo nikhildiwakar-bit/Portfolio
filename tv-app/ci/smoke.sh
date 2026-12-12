@@ -148,7 +148,7 @@ pkgdump=$(S dumpsys package "$PKG")
 printf '%s\n' "$pkgdump" > "$OUT/dumpsys-package.txt"
 if printf '%s\n' "$pkgdump" | grep -q 'RemoteA11yService'; then HAS_A11Y=1; else HAS_A11Y=0; fi
 if [ "$HAS_A11Y" = 0 ]; then fail "the APK must contain RemoteA11yService (one APK since 5.0)"; fi
-printf '%s\n' "$pkgdump" | grep -q 'SosActivity' || fail "the APK must contain SosActivity (5.0)"
+# SosActivity has no intent filter, so 'dumpsys package' does not list it; the SOS drill below checks it on screen.
 for gone in ViewerActivity ScreenCaptureActivity FilesProvider; do
     if printf '%s\n' "$pkgdump" | grep -q "$gone"; then fail "removed component still in the APK: $gone"; fi
 done

@@ -22,6 +22,12 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, pbkdf2Sync, randomBytes,
     createCipheriv, createDecipheriv, sign as cSign, verify as cVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+
+/** The private key from a key file: just the key, or the whole output of `generate` (its PRIVATE line). */
+function privateText(file) {
+    const m = /^PRIVATE\s+(\S+)/m.exec(file);
+    return m ? m[1] : file.trim();
+}
 import { pathToFileURL } from 'node:url';
 
 export const KDF_ITERATIONS = 150000;
@@ -198,14 +204,14 @@ export async function main(argv) {
     if (cmd === 'admin-qr') {
         const label = need(o, 'label');
         const pin = String(need(o, 'pin'));
-        const priv = privateKeyFrom(readFileSync(need(o, 'private'), 'utf8').replace(/^PRIVATE\s+/, ''));
+        const priv = privateKeyFrom(privateText(readFileSync(need(o, 'private'), 'utf8')));
         const der = priv.export({ format: 'der', type: 'pkcs8' });
         const blob = encryptAdmin({ label, pin, plaintext: der });
         console.log(o['app-link'] ? adminAppLink(blob) : adminHttpsLink(blob));
         return 0;
     }
     if (cmd === 'sign') {
-        const priv = privateKeyFrom(readFileSync(need(o, 'private'), 'utf8').replace(/^PRIVATE\s+/, ''));
+        const priv = privateKeyFrom(privateText(readFileSync(need(o, 'private'), 'utf8')));
         const m = signMessage({
             kind: need(o, 'kind'), by: o.label && o.label !== true ? o.label : 'Test admin', privateKey: priv,
             ts: o.ts ? Number(o.ts) : Date.now(), id: o.id && o.id !== true ? o.id : randomId(),
