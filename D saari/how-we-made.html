@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARUVI saree website: How we made it</title><style>
+:root{color-scheme:light}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:#fffdf9;color:#2a1c17;font:17px/1.65 system-ui,"Segoe UI",Roboto,sans-serif}
+nav{position:sticky;top:0;z-index:1;background:#2a1512;display:flex;gap:4px;overflow-x:auto;padding:8px 16px}
+nav a{color:#f3dfb4;text-decoration:none;padding:6px 14px;border-radius:99px;white-space:nowrap;font-size:15px}
+nav a[aria-current]{background:#d9ab4e;color:#2a1512;font-weight:600}
+main{max-width:980px;margin:auto;padding:28px 18px 80px;overflow-wrap:break-word}
+h1,h2,h3{line-height:1.2}h1{font-size:clamp(2rem,6vw,3.4rem);color:#9c1426}h2{margin-top:2em}
+a{color:#9c1426}img{max-width:100%;height:auto;border-radius:10px}hr{border:0;border-top:1px solid #e6d3a6;margin:44px 0}
+table{display:block;width:fit-content;max-width:100%;overflow-x:auto;border-collapse:collapse}
+td,th{border:1px solid #ecdfc4;padding:8px 12px}td h2{margin:.2em 0;color:#9c1426}
+div[align=center] table{margin:auto}
+pre{background:#2a1512;color:#f7ead0;padding:16px;border-radius:10px;overflow-x:auto;font-size:14px;line-height:1.55}
+code{font-family:ui-monospace,Consolas,monospace}:not(pre)>code{background:#f5ead3;padding:1px 5px;border-radius:4px}
+blockquote{margin:1em 0;padding:4px 16px;border-left:4px solid #d9ab4e;background:#fbf3e2}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body><nav><a href="index.html">Home</a><a href="prompts.html">Prompts</a><a href="pseudocode.html">Pseudocode</a><a href="how-we-made.html" aria-current="page">How we made it</a></nav><main>
+<h1 id="how-we-made-aruvi">How we made ARUVI</h1>
+<p>ARUVI is a one-page website for a silk saree house. The idea in one sentence: <strong>everything on the page behaves like cloth.</strong> A silk falls over the logo, the headline is stitched into a hanging saree, curtains part, clothes swing on a rail, and at the end you weave a saree of your own.</p>
+<p>ARUVI is a demo brand. The name, &quot;Estd 1952&quot;, the saree names and the prices were made up for this project.</p>
+<p>There is no source code here. The mechanics are in <a href="pseudocode.html">pseudocode.md</a>. To build your own with an AI coding agent, use <a href="prompts.html">prompts.md</a>.</p>
+<p><img src="screenshots/01-hero.jpg" alt="The first screen: a magenta and violet silk with the headline stitched into it and a woman wearing the same saree"></p>
+<h2 id="contents">Contents</h2>
+<ol>
+<li><a href="#1-five-decisions-that-shaped-everything">Five decisions that shaped everything</a></li>
+<li><a href="#2-the-design">The design</a></li>
+<li><a href="#3-section-by-section">Section by section</a></li>
+<li><a href="#4-preparing-the-pictures-and-films">Preparing the pictures and films</a></li>
+<li><a href="#5-making-it-smooth">Making it smooth</a></li>
+<li><a href="#6-phones">Phones</a></li>
+<li><a href="#7-how-it-was-tested">How it was tested</a></li>
+<li><a href="#8-what-we-would-tell-someone-starting-today">What we would tell someone starting today</a></li>
+</ol>
+<hr>
+<h2 id="1-five-decisions-that-shaped-everything">1. Five decisions that shaped everything</h2>
+<h3 id="one-material">One material</h3>
+<p>Every scene uses the same recipe for silk and the same lamp. The hero, the curtains, the endless saree, the loom and the footer are different sections, but they are clearly made of the same cloth. That does more for the feeling of one house than any colour or logo.</p>
+<h3 id="one-idea-for-each-section">One idea for each section</h3>
+<p>No two sections work the same way. You swipe a fold, part a curtain, turn a line of women, pull a ribbon, brush along a rail, carry a flame, throw a shuttle. Each one has a single thing to do, and it is always something you could do in a real saree shop.</p>
+<h3 id="one-section-one-screen">One section, one screen</h3>
+<p>Every section fills one screen and the page scrolls normally. There is no snapping and no empty space between two sections.</p>
+<h3 id="white-with-a-few-dark-rooms">White, with a few dark rooms</h3>
+<p>We tried the page in many moods, and then with nearly every section white. The final mix is mostly white, because silk has enough colour of its own. The endless saree, the bridal corridor and the footer stay dark, because light and gold need darkness around them.</p>
+<h3 id="less-again-and-again">Less, again and again</h3>
+<p>Many effects were built and then taken out: soft colour changes between sections, white fades over the photos, a much busier version of Try the Look. Each time the page got better.</p>
+<hr>
+<h2 id="2-the-design">2. The design</h2>
+<p><strong>Colours.</strong> Warm black <code>#15110d</code>, a soft grey <code>#6f685f</code>, old gold <code>#b8862f</code>, light gold <code>#e2b65c</code> and kumkum red <code>#8e1b2c</code>. The red is for buttons and the logo. Everything loud comes from the silks.</p>
+<p><strong>Type.</strong> Inter, heavy and close-set for headings, regular for the small text. The last words of each heading carry a shine that runs from red to gold. The house name is a drawn crest, not typed text.</p>
+<p><strong>Shapes.</strong> Round pill buttons with a small circle at the end, temple arches, and the stepped edge of a zari border.</p>
+<p><strong>Motion.</strong> Quick to start, long to settle, the way cloth comes to rest.</p>
+<hr>
+<h2 id="3-section-by-section">3. Section by section</h2>
+<h3 id="the-opening">The opening</h3>
+<p>A red thread crosses a white page and stitches the outline of the logo. The cloth snaps open, the letters are thrown in one by one, &quot;ESTD&quot; rises, the year rolls up to 1952 and a lotus seal is stamped. All of that takes about four seconds, and a Skip button makes it run faster.</p>
+<p><img src="screenshots/02-logo-silk.jpg" alt="The red silk falling behind the ARUVI logo, with the house name woven into its border"></p>
+<p>Then a red Kanjivaram falls in behind the logo, with the house name woven into its border. It is not only for show. While the silk covers the page, the logo flies up into the menu and the first section is hung behind it. When the silk drops away, everything is ready, so there is no separate loading screen.</p>
+<h3 id="hero">Hero</h3>
+<p>One huge saree hangs over the whole screen. The headline &quot;Silk for the woven divine.&quot; is stitched into the cloth, so it bends with every fold. The woman in front wears the same silk.</p>
+<p>There are eight silks. Choosing another one rolls a thick fold across the screen, with the old silk on one side and the new one on the other, and she changes along the same line. The first one is Magenta Shot Silk, woven from magenta and violet thread, so it changes colour where it folds.</p>
+<h3 id="six-moods">Six moods</h3>
+<p>Six temple arches in a white room, each closed with a curtain in its own silk.</p>
+<p><img src="screenshots/03-six-moods.jpg" alt="Six arches with silk curtains, the Festive Radiance curtain drawn aside"></p>
+<p>Reach one and its curtain parts while the arch grows wider. The curtain always keeps its width: pulled aside, the same cloth gathers into deeper folds. That small rule is what makes it look like cloth and not like a sliding picture.</p>
+<h3 id="try-the-look">Try the Look</h3>
+<p>Eight women stand in a line. The middle one is near and sharp, the others wait further back. Turn the line and each of them grows into the next place. Beside her lie her six pieces: saree, blouse, choker, earrings, bangles and belt.</p>
+<p><img src="screenshots/04-try-the-look.jpg" alt="A line of women in sarees, with the six pieces of the middle look beside her"></p>
+<p>Point at a piece and the picture glides in to where she wears it.</p>
+<p><img src="screenshots/05-look-close.jpg" alt="Close view of the turquoise look, with only the choker in full colour on the right"></p>
+<p>We threw an earlier, busier version of this section away. The one that stayed is the calmest one: white floor, clean pictures, one movement.</p>
+<h3 id="one-endless-saree">One endless saree</h3>
+<p>A dark theatre with one saree running through it in a long curve. Ten photographs are woven into it between gold borders. Far away they are only gold on silk. They come alive as they reach the front.</p>
+<p><img src="screenshots/06-the-muse.jpg" alt="A wine-red saree curving through the dark with photographs woven into it"></p>
+<h3 id="find-your-forever-saree">Find your forever saree</h3>
+<p>All 42 sarees of the page in one endless row, with filters for kind, colour and price. The cards stand on the rim of a very large wheel, so the row makes a gentle arc.</p>
+<p><img src="screenshots/07-forever-saree.jpg" alt="Women in sarees standing taller than their bright silk cards"></p>
+<p>Each card is a piece of silk with a border, and the woman is taller than her card. Cutting her head and shoulders free from the card is a small thing, and it is what makes the row feel alive.</p>
+<h3 id="the-rack">The Rack</h3>
+<p>25 pieces on wooden hangers, from checked sarees to brocade blouses. Each one is a flat photo on a sheet that bends, hung from its hook by a chain of eight points. Brush along the rail and the clothes sway and push each other aside.</p>
+<p><img src="screenshots/08-the-rack.jpg" alt="Folded silk sarees on wooden hangers along a brass rail"></p>
+<p>Tap one and it comes off the rail and turns to you, with its front, back, sizes and price.</p>
+<p><img src="screenshots/09-rack-close.jpg" alt="One checked saree taken off the rail, with sizes beside it"></p>
+<h3 id="silk-in-motion">Silk, in motion</h3>
+<p>Five upright films on a strip that drifts by itself. Up to seven cards are visible on a laptop. Tap the middle one and it opens over the whole screen with sound.</p>
+<p><img src="screenshots/10-silk-in-motion.jpg" alt="A strip of upright films with the middle one largest"></p>
+<h3 id="the-bridal-collection">The Bridal Collection</h3>
+<p>A stone temple corridor before dawn, and you carry the flame. Seven brass lamps wait in a row. Touch one and it catches fire, its light spreads over the silk, and its bride steps out of the dark.</p>
+<p><img src="screenshots/11-bridal.jpg" alt="A bride in deep red silk under an arch of marigolds, with burning brass lamps"></p>
+<p>Eight flames light everything: the seven lamps and the one in your hand. Stone, brass, flowers and silk all answer the same light, so the scene holds together.</p>
+<h3 id="the-loom">The Loom</h3>
+<p>Pick three silks and the loom weaves them into one saree: border, body and pallu. Every row of cloth remembers which silk it was woven in, so a change starts at the weaving edge and travels down.</p>
+<p><img src="screenshots/12-the-loom.jpg" alt="A wooden loom with half-woven cloth hanging over the front beam"></p>
+<p>When the third silk is chosen, the finished saree lifts off the loom, ready for the bag.</p>
+<p><img src="screenshots/13-loom-finished.jpg" alt="The finished saree floating beside its price"></p>
+<h3 id="footer">Footer</h3>
+<p>The page ends the way it began, with one hanging silk. The name is stitched across it as you arrive, and the links are printed on the cloth.</p>
+<p><img src="screenshots/14-footer.jpg" alt="A maroon silk with ARUVI stitched across it in gold"></p>
+<hr>
+<h2 id="4-preparing-the-pictures-and-films">4. Preparing the pictures and films</h2>
+<ul>
+<li><strong>Cut-outs.</strong> Almost every person on the page was cut out of the background. Heads, hands and hems need a look one by one. A picture where part of the saree is missing is better replaced than repaired.</li>
+<li><strong>Real and made pictures.</strong> The row of 42 sarees uses real photographs only. The clothes on the rail and the eight women in Try the Look are demo pictures made with an image generator.</li>
+<li><strong>One height for all.</strong> In every row the women share one frame and one floor line, so nobody floats or jumps when the row moves.</li>
+<li><strong>Soft copies.</strong> The women at the back of the line-up are out of focus. That softness was prepared in advance, because blurring live is slow on phones.</li>
+<li><strong>Small films.</strong> The strip plays small copies without sound. The full film is loaded only when somebody opens it.</li>
+</ul>
+<hr>
+<h2 id="5-making-it-smooth">5. Making it smooth</h2>
+<p>A page with this many moving scenes is only pleasant if most of them are asleep.</p>
+<ul>
+<li><strong>Only what you see is drawn.</strong> A scene stops as soon as its section leaves the screen or the tab is hidden.</li>
+<li><strong>Work is done in quiet moments.</strong> The next scenes are prepared one at a time while the page stands still, so nothing has to be prepared in the middle of a scroll.</li>
+<li><strong>Pictures are handed over one by one.</strong> Unpacking a large picture can freeze a page for a blink. It happens away from the main work, and never for many pictures at once.</li>
+<li><strong>Sharpness gives way first.</strong> On a machine that keeps missing frames, the scenes draw a few pixels less until the movement is even again.</li>
+<li><strong>Few films at once.</strong> Only the films near the middle of the strip are playing.</li>
+</ul>
+<p>In our last check on a laptop, a typical frame took between 7 and 14 milliseconds in every section while scrolling. For an even 60 pictures a second, a frame may take about 16.</p>
+<hr>
+<h2 id="6-phones">6. Phones</h2>
+<p>Most people will open a page like this on a phone, so each section got its own phone layout. It is not a smaller laptop page.</p>
+<p><img src="screenshots/15-phone-first.jpg" alt="Three phones showing the hero, the six moods and Try the Look"></p>
+<ul>
+<li><strong>One screen each.</strong> The words and buttons take the room they need, and the picture gets all the rest. That way nothing is cut off on a small phone and nothing looks lost on a large one.</li>
+<li><strong>Hands, not pointers.</strong> Pointing becomes tapping or holding. A stroke to the side moves the section. A stroke up or down always scrolls the page.</li>
+<li><strong>Quiet between slides.</strong> On a phone the cards rest in the middle for a moment before the next one slides in, so there is time to read.</li>
+</ul>
+<p><img src="screenshots/16-phone-second.jpg" alt="Three phones showing the saree row, the bridal lamps and the loom"></p>
+<hr>
+<h2 id="7-how-it-was-tested">7. How it was tested</h2>
+<ul>
+<li>Every section on five phone sizes and four larger ones: does it fill exactly one screen, does anything hang over the side?</li>
+<li>Every button, by an automatic visitor who taps, swipes, filters, lights lamps, weaves and fills the bag.</li>
+<li>The whole page scrolled from top to bottom while the time of every frame was written down.</li>
+<li>Pictures of each step, looked at by eye. Numbers do not notice a cut-off hand.</li>
+</ul>
+<hr>
+<h2 id="8-what-we-would-tell-someone-starting-today">8. What we would tell someone starting today</h2>
+<ol>
+<li><strong>Choose one material and stay with it.</strong> Ours was silk. It answered most design questions for us.</li>
+<li><strong>Get the pictures right first.</strong> A clean cut-out makes a simple section look expensive. A bad one ruins a clever section.</li>
+<li><strong>Give each section one thing to do.</strong> If you need a sentence to explain it, it is too much.</li>
+<li><strong>Take things out.</strong> The effects we removed improved the page more than the ones we added.</li>
+<li><strong>Build the phone layout on purpose,</strong> section by section, and look at it on small screens.</li>
+<li><strong>Hide the loading behind something beautiful.</strong> Ours is a falling silk.</li>
+</ol>
+</main></body></html>
