@@ -66,12 +66,15 @@
   $('#hour').addEventListener('input', hour); hour();
 
   /* 3D */
-  function start() {
+  async function start() {
+    const rest = n => new Promise(f => { $('#bar').style.transform = `scaleX(${n})`; requestAnimationFrame(() => setTimeout(f)); }); // let the page breathe between steps
     const canvas = $('#view'), lite = matchMedia('(pointer:coarse)').matches || (navigator.hardwareConcurrency || 8) < 4;
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
-    let pr = Math.min(devicePixelRatio, lite ? 1.5 : 2); const V = (x, y, z) => new THREE.Vector3(x, y, z), cam = new THREE.PerspectiveCamera(36, 1, .1, 1500);
-    const world = new D.World(r, D.textures(), lite), house = new D.House(world), HL = house.levels;
+    r.info.autoReset = true; let pr = Math.min(devicePixelRatio, lite ? 1.25 : 1.5); const V = (x, y, z) => new THREE.Vector3(x, y, z), cam = new THREE.PerspectiveCamera(36, 1, .1, 1500);
+    await rest(.05); const T = D.textures(); await rest(.2);
+    const world = new D.World(r, T, lite); world.land(); await rest(.3); world.water(); world.trees(); await rest(.45);
+    const house = new D.House(world), HL = house.levels; for (let i = 0; i < levels.length; i++) { house.level(levels[i], i); await rest(.55 + i * .08); } house.garden(); await rest(.85); cam.layers.enable(1);
     const orbit = { th: .9, ph: 1.35, r: 84, t: V(0, 8, 0) }, look = { yaw: 0, pitch: 0, fov: 62, p: V(0, 0, 0) }; let goal = { ...orbit, t: orbit.t.clone() }, lim = {}, vel = [0, 0], from = null, k = 1, hot = -1, off = [0, 0], offTo = [0, 0], t = -1, W, H, idle = 0;
     const inside = () => S.mode === 'inside', ease = x => x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2;
     const size = () => { W = innerWidth; H = innerHeight; r.setPixelRatio(pr); r.setSize(W, H, false); cam.aspect = W / H; aim(); };
@@ -81,7 +84,7 @@
       go() {
         from = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov, orb: G.was !== 'inside' && !inside(), th: orbit.th, ph: orbit.ph, r: orbit.r, t: orbit.t.clone() }; k = still ? 1 : 0; vel = [0, 0]; const L = HL[S.level], c = levels[S.level], y = L.base;
         const set = (th, ph, R, t, l) => { while (th - orbit.th > Math.PI) th -= 2 * Math.PI; while (th - orbit.th < -Math.PI) th += 2 * Math.PI; goal = { th, ph, r: R, t }; lim = l; };
-        if (S.mode === 'level') set(.35, .72, 34 * Math.max(1, 1.05 / cam.aspect), V(c.dx, y, 0), { ph: [.2, 1.2], r: [15, 70] });
+        if (S.mode === 'level') set(.35, .72, 34 * Math.max(1, 1.05 / cam.aspect, !small() && W < 1350 ? 1.3 : 1), V(c.dx, y, 0), { ph: [.2, 1.2], r: [15, 70] });
         else if (S.mode === 'visit') { const v = [[.12, 1.5, 48, V(0, 5, 2)], [.1, 1.49, 21, V(0, 3.2, 6)], [1.18, 1.47, 46, V(3, 5.5, 0)]][S.view]; set(v[0], v[1], v[2] * Math.min(far(), 1.25), v[3], { ph: [.9, 1.535], r: [16, 75] }); }
         else if (!inside()) set(.62, 1.49, 56 * Math.min(far(), 1.75), V(0, 9.6, 0), { ph: [.55, 1.52], r: [30, 110] });
         else { const s = S.seat, sp = c.spots.includes(s); let p, q; if (sp) { p = V(...s.at); q = V(...s.look); } else { const o = V(s.x, 0, s.z + 1).normalize(); p = s.long ? V(s.x - 3, 1.45, s.z - 1.2) : V(s.x, 1.45, s.z).addScaledVector(o, -1.75); q = s.long ? V(s.x + 2, .9, s.z + 1) : V(s.x, 1.02, s.z).addScaledVector(o, .9); } look.p.set(p.x + c.dx, y + p.y, p.z); const d = q.sub(p).normalize(); look.yaw = Math.atan2(-d.x, -d.z); look.pitch = Math.asin(d.y); look.fov = W < H ? 78 : 62; }
@@ -102,18 +105,22 @@
     canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 60) * .0012)); }, { passive: false });
     canvas.addEventListener('keydown', e => { const d = { ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 24], ArrowDown: [0, -24] }[e.key]; if (d) { e.preventDefault(); turn(...d); } if (e.key === '+' || e.key === '=') zoom(.92); if (e.key === '-') zoom(1.08); });
     for (const [n, on] of [['pointerover', 1], ['pointerout', 0], ['focusin', 1], ['focusout', 0]]) $('#lift').addEventListener(n, e => { const b = e.target.closest('button'); hot = on && b && S.mode === 'home' ? +b.dataset.level : -1; });
-    addEventListener('resize', size);
+    addEventListener('resize', () => { size(); wet = 0; });
 
-    const v = V(0, 0, 0), q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'); let last = performance.now(), slow = 0, seen = 0, shown = false, lastEnv = -9, n = 0;
+    const v = V(0, 0, 0), q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'); const seenAt = new THREE.Matrix4(), took = []; let last = performance.now(), n = 0, dirty = true, envAt = -1, every = 1, wet = 0, saver = false, calm = 0, hotWas = -1;
+    const save = () => { saver = true; pr = .5; world.tufts.visible = false; world.far.count = Math.floor(world.far.count / 2); size(); }; // for machines without a graphics chip
     const put = (el, x, y) => { el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`; };
     function frame(now) {
-      const raw = (now - last) / 1000, dt = Math.min(raw, .05); last = now; const s = now / 1000; n++;
+      const raw = (now - last) / 1000, dt = Math.min(raw, saver ? .3 : .1); last = now; const s = now / 1000; n++;
       // light glides to the chosen hour
-      const nt = t < 0 || still ? S.t : Math.abs(S.t - t) < .002 ? S.t : t + (S.t - t) * Math.min(1, dt * 5); if (nt !== t && (n % 2 || nt === S.t)) { world.hour(nt); house.light(world.lamps); } t = nt;
+      const nt = t < 0 || still ? S.t : Math.abs(S.t - t) < .002 ? S.t : t + (S.t - t) * Math.min(1, dt * 5); if (nt !== t) { const full = envAt < 0 || nt === S.t || n % 12 === 0; world.hour(nt, full); house.light(world.lamps); dirty = true; wet = 0; if (full) envAt = nt; } t = nt;
       // floors above lift away
-      HL.forEach((l, i) => { const to = S.mode === 'level' && i > S.level ? 1 : 0; if (l.lift !== to) { l.lift = still ? to : to ? Math.min(1, l.lift + dt * .9) : Math.max(0, l.lift - dt * 1.1); l.g.position.y = l.base + ease(l.lift) * (34 + i * 5); l.g.visible = l.lift < .98; r.shadowMap.needsUpdate = true; } });
+      HL.forEach((l, i) => { const to = S.mode === 'level' && i > S.level ? 1 : 0; if (l.lift !== to) { l.lift = still ? to : to ? Math.min(1, l.lift + dt * .9) : Math.max(0, l.lift - dt * 1.1); l.g.position.y = l.base + ease(l.lift) * (34 + i * 5); l.g.visible = l.lift < .98; dirty = true; wet = 0; } });
+      const busy = HL.some(l => l.lift > 0 && l.lift < 1) || t !== S.t; if (dirty && (!busy || n % 8 === 0)) { r.shadowMap.needsUpdate = true; dirty = busy; }
+      // draw only what can be seen from here
+      const near = S.mode === 'level' || inside(); HL.forEach((l, i) => { l.detail.visible = near && i === S.level; if (l.lift < .98) l.g.visible = !(inside() && k >= 1 && Math.abs(i - S.level) > 1); });
       if (!P.size && (Math.abs(vel[0]) + Math.abs(vel[1]) > .05)) { turn(vel[0], vel[1]); vel = vel.map(a => a * Math.exp(-dt * 5)); }
-      idle += dt; if (!still && S.mode === 'home' && idle > 6 && hot < 0) goal.th += dt * .025;
+      idle += dt; if (!still && !saver && S.mode === 'home' && idle > 6 && hot < 0) goal.th += dt * .025;
       // camera
       k = Math.min(1, k + dt / 1.9); const e = ease(k), m = THREE.MathUtils.lerp;
       if (!inside()) { if (from?.orb && k < 1) { orbit.th = m(from.th, goal.th, e); orbit.ph = m(from.ph, goal.ph, e); orbit.r = m(from.r, goal.r, e); orbit.t.lerpVectors(from.t, goal.t, e); } else { const d = from && !from.orb && k < 1 ? 1 : 1 - Math.exp(-dt * 9); orbit.th += (goal.th - orbit.th) * d; orbit.ph += (goal.ph - orbit.ph) * d; orbit.r += (goal.r - orbit.r) * d; orbit.t.lerp(goal.t, d); }
@@ -121,18 +128,26 @@
       if (from && !from.orb && k < 1) { cam.position.lerpVectors(from.p, cam.position.clone(), e); q.copy(cam.quaternion); cam.quaternion.slerpQuaternions(from.q, q, e); cam.fov = m(from.fov, cam.fov, e); }
       const w = still ? 1 : 1 - Math.exp(-dt * 4); off = off.map((a, i) => a + (offTo[i] - a) * w); cam.setViewOffset(W, H, off[0] * W, off[1] * H, W, H); cam.updateMatrixWorld();
       house.tick(still ? 0 : s, dt, S.mode === 'home' ? hot : -1); world.waterU.t.value = still ? 0 : s;
-      if (!inside() || !(n % 3)) if (!lite || n % 2 || !shown) world.reflect(cam); r.render(world.scene, cam);
+      // the mirror in the water is drawn again only when something moved
+      const moving = !seenAt.equals(cam.matrixWorld); if (moving) { seenAt.copy(cam.matrixWorld); wet = 0; } const idleNow = !moving && !busy && wet > 0 && hot === hotWas && !HL.some(l => l.hot > .01 && l.hot < .99); hotWas = hot;
+      if (!wet && (saver ? !moving : n % (inside() ? 4 : every) === 0)) { world.reflect(cam); if (!moving) wet = 1; }
+      if (!saver || !idleNow) { if (saver && pr !== .5) { pr = .5; size(); } r.render(world.scene, cam); calm = 0; }
+      else if ((calm += raw) > .3 && pr !== 1) { pr = 1; size(); world.reflect(cam); r.render(world.scene, cam); } // one sharp picture once things are still
       // labels
       G.els.forEach((el, i) => { v.copy(G.pins[i][2]).project(cam); const on = v.z < 1 && k > .85 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05; el.style.visibility = on ? '' : 'hidden'; if (on) put(el, (v.x + 1) / 2 * W, (1 - v.y) / 2 * H); });
       const flag = $('#flag'); if (hot >= 0 && S.mode === 'home') { const L = levels[hot]; if (flag.dataset.i !== String(hot) || flag.hidden) { flag.hidden = false; flag.dataset.i = hot; flag.innerHTML = `<b>${L.name}</b>${L.where}, ${free(L)} tables free`; } const a = orbit.th; v.set(L.dx + Math.cos(a) * 14, HL[hot].base + 2, -Math.sin(a) * 14).project(cam); put(flag, Math.min(W - 120, (v.x + 1) / 2 * W + 90), (1 - v.y) / 2 * H); } else flag.hidden = true;
-      if (!shown) { shown = true; body.classList.add('ready'); }
       // lower the resolution when the device cannot keep up
-      if (raw < .4 && n > 30) { slow += raw; if (++seen === 45) { if (slow / 45 > .03 && pr > .8) { pr = Math.max(.75, pr * .8); size(); } slow = seen = 0; } }
+      if (!saver && n > 8 && !document.hidden) { took.push(raw); if (took.length === (raw > .06 ? 8 : 24) || took.length > 24) { const mid = took.sort((a, b) => a - b)[took.length >> 1]; took.length = 0; if (mid > .045 && every > 1 && !saver) save(); else if (mid > .021 && !saver) { if (every < 3) every++; if (pr > .6) { pr = Math.max(.6, pr * (mid > .045 ? .65 : .85)); size(); } } } }
       requestAnimationFrame(frame);
     }
-    G.els = []; G.pins = []; size(); G.debug = { r, orbit }; requestAnimationFrame(frame); return G;
+    G.els = []; G.pins = []; size(); G.debug = { r, orbit, world, get saver() { return saver; } };
+    // prepare every shader and upload every shape before the curtain opens
+    world.hour(S.t, true); house.light(world.lamps); t = envAt = S.t; cam.position.set(50, 18, 70); cam.lookAt(0, 8, 0); cam.updateMatrixWorld(); await r.compileAsync(world.scene, cam); await rest(.9); r.setRenderTarget(world.mirror); const mirrored = r.compileAsync(world.scene, cam); r.setRenderTarget(null); await mirrored; await rest(.95);
+    r.shadowMap.needsUpdate = true; r.render(world.scene, cam); await rest(.98); world.reflect(cam); await rest(1);
+    canvas.addEventListener('webglcontextlost', e => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => location.reload());
+    setTimeout(() => { last = performance.now(); requestAnimationFrame(frame); }, 30); return G;
   }
-  const boot = () => { try { gl = start(); } catch (e) { console.error(e); body.classList.add('nogl', 'ready'); } route(); D.gl = gl; };
+  const boot = async () => { try { gl = await start(); } catch (e) { console.error(e); body.classList.add('nogl'); } D.gl = gl; route(); body.classList.add('ready'); };
   // paint the logo first, then build the scene; the sign needs the font
   Promise.race([document.fonts?.load('700 40px "Albert Sans"'), new Promise(f => setTimeout(f, 1500))]).catch(() => { }).then(() => setTimeout(boot, 60));
 }
