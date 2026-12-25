@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>D Restaurant</title>
+<meta name="claude:search" content="A 3D restaurant website. Visitors turn a four-floor lakeside building, move the light from late afternoon to night, open a floor from above, look round the rooms, read the menu and choose a table to book. Realistic garden building with floating white panels and an orange accent. Also a virtual tour or table reservation concept.">
+<meta name="description" content="D Restaurant: turn the house, open a floor and choose your table by the lake.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M14 8h16a24 24 0 0 1 0 48H14z' fill='%23ff7a1a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-mode="home">
+<svg width="0" height="0" hidden><symbol id="mark" viewBox="0 0 64 64"><path d="M15 9h15a23 23 0 0 1 0 46H15z" fill="none" stroke="#2c2f33" stroke-width="6" stroke-linejoin="round"/><path class="plate" d="M7 4v56" stroke="#ff7a1a" stroke-width="5" stroke-linecap="round"/><circle cx="59" cy="32" r="4" fill="#ff7a1a"/></symbol></svg>
+
+<canvas id="view" tabindex="0" aria-label="3D view of the restaurant. Drag or use the arrow keys to turn it."></canvas>
+<div id="labels"></div>
+<div id="flag" hidden></div>
+
+<header>
+  <nav aria-label="Main">
+    <a href="#floors" data-nav="floors">Floors</a>
+    <a href="#menu" data-nav="menu">Menu</a>
+    <a href="#home" class="logo" aria-label="D Restaurant, back to the start"><svg><use href="#mark"/></svg><b>Restaurant</b></a>
+    <a href="#visit" data-nav="visit">Visit</a>
+    <a href="#book" class="cta">Book a table</a>
+  </nav>
+</header>
+
+<aside id="lift" aria-label="Choose a floor"></aside>
+
+<section id="intro">
+  <h1>Dinner above the lake</h1>
+  <p>Point at a floor and click to open it.</p>
+</section>
+
+<section id="floor" class="sheet" aria-live="polite" hidden></section>
+<div id="seats" class="bar" hidden></div>
+
+<div id="clock" class="bar">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>
+  <span class="track"><output id="time" for="hour"></output><input id="hour" type="range" min="0" max="360" step="5" value="75" aria-label="Time of day"></span>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/></svg>
+</div>
+
+<section id="visit" class="sheet" hidden>
+  <button class="x" data-close aria-label="Close">×</button>
+  <h2>Come by the water</h2>
+  <div class="views"><button data-view="0">Garden pool</button><button data-view="1">Front door</button><button data-view="2">Jetty</button></div>
+  <dl id="facts"></dl>
+  <a class="go" href="#book">Book a table</a>
+</section>
+
+<section id="menu" class="sheet wide" hidden>
+  <button class="x" data-close aria-label="Close">×</button>
+  <h2>Menu</h2>
+  <div class="tabs" role="group" aria-label="Menu sections"></div>
+  <ul id="dishes"></ul>
+  <p class="note"><i class="veg"></i>Vegetarian <i class="veg no"></i>Non-vegetarian<span data-sample> · Sample dishes and prices</span></p>
+</section>
+
+<section id="book" class="sheet wide" hidden>
+  <button class="x" data-close aria-label="Close">×</button>
+  <form id="form">
+    <h2>Book a table</h2>
+    <p id="chosen"></p>
+    <label>Name<input id="f-name" name="name" autocomplete="name" required maxlength="60"></label>
+    <label>Phone<input id="f-phone" name="phone" type="tel" autocomplete="tel" required pattern="[0-9+ \-]{7,16}" title="7 to 16 digits"></label>
+    <div class="two"><label>Date<input id="f-date" name="date" type="date" required></label><label>Time<select id="f-time" name="time"></select></label></div>
+    <div class="two"><label>Guests<select id="f-guests" name="guests"></select></label><label>Floor and table<select id="f-table" name="table"></select></label></div>
+    <label>Anything we should know<input id="f-note" name="note" maxlength="140" placeholder="Birthday, allergy, high chair"></label>
+    <button class="go">Ask for this table</button>
+  </form>
+  <div id="done" hidden></div>
+</section>
+
+<div id="load"><svg><use href="#mark"/></svg><p>Setting the tables</p></div>
+<noscript><p>Please turn on JavaScript to see D Restaurant.</p></noscript>
+
+<script src="js/config.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="js/textures.js"></script>
+<script src="js/world.js"></script>
+<script src="js/building.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
