@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARUVI saree website: Guide</title><style>
+:root{color-scheme:light}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:#fffdf9;color:#2a1c17;font:17px/1.65 system-ui,"Segoe UI",Roboto,sans-serif}
+nav{position:sticky;top:0;z-index:1;background:#2a1512;display:flex;gap:4px;overflow-x:auto;padding:8px 16px}
+nav a{color:#f3dfb4;text-decoration:none;padding:6px 14px;border-radius:99px;white-space:nowrap;font-size:15px}
+nav a[aria-current]{background:#d9ab4e;color:#2a1512;font-weight:600}
+main{max-width:980px;margin:auto;padding:28px 18px 80px;overflow-wrap:break-word}
+h1,h2,h3{line-height:1.2}h1{font-size:clamp(2rem,6vw,3.4rem);color:#9c1426}h2{margin-top:2em}
+a{color:#9c1426}img{max-width:100%;height:auto;border-radius:10px}hr{border:0;border-top:1px solid #e6d3a6;margin:44px 0}
+table{display:block;width:fit-content;max-width:100%;overflow-x:auto;border-collapse:collapse}
+td,th{border:1px solid #ecdfc4;padding:8px 12px}td h2{margin:.2em 0;color:#9c1426}
+div[align=center] table{margin:auto}
+pre{background:#2a1512;color:#f7ead0;padding:16px;border-radius:10px;overflow-x:auto;font-size:14px;line-height:1.55}
+code{font-family:ui-monospace,Consolas,monospace}:not(pre)>code{background:#f5ead3;padding:1px 5px;border-radius:4px}
+blockquote{margin:1em 0;padding:4px 16px;border-left:4px solid #d9ab4e;background:#fbf3e2}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body><nav><a href="index.html">← Shop</a><a href="guide.html" aria-current="page">Guide</a><a href="prompts.html">Prompts</a><a href="pseudocode.html">Pseudocode</a><a href="how-we-made.html">How we made it</a></nav><main>
+<div align="center"><img src="screenshots/01-hero.jpg" alt="The first screen of ARUVI: a hanging magenta and violet silk with a stitched headline and a woman wearing the same saree" width="100%"><h1 id="aruvi">ARUVI</h1>
+<h3 id="a-saree-website-where-everything-behaves-like-cloth">A saree website where everything behaves like cloth.</h3>
+<p>A one-page home for a silk saree house. A silk falls over the logo, curtains part, clothes swing on a rail, and at the end you weave a saree of your own.</p>
+<p><strong><a href="prompts.html">Prompts</a></strong> &nbsp;·&nbsp; <strong><a href="pseudocode.html">Pseudocode</a></strong> &nbsp;·&nbsp; <strong><a href="how-we-made.html">How we made it</a></strong> &nbsp;·&nbsp; <strong><a href="guide.html#take-the-tour">Screenshots</a></strong></p>
+</div><hr>
+<h2 id="what-is-in-here">What is in here</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What you get</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>🧩 <strong><a href="prompts.html">prompts.md</a></strong></td>
+<td>A master brief and 18 short prompts for an AI coding agent, in the order to paste them</td>
+</tr>
+<tr>
+<td>⚙️ <strong><a href="pseudocode.html">pseudocode.md</a></strong></td>
+<td>The logic behind 19 moving parts, in plain steps</td>
+</tr>
+<tr>
+<td>📖 <strong><a href="how-we-made.html">how-we-made.md</a></strong></td>
+<td>The story: decisions, design, pictures, speed, phones, testing</td>
+</tr>
+<tr>
+<td>🖼️ <strong><a href="guide.html#take-the-tour">screenshots</a></strong></td>
+<td>All 16 pictures in full size</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>The source code is private and is not in this repo.</strong> Everything here is for building your own version.</p>
+</blockquote>
+<hr>
+<h2 id="the-page-in-one-scroll">The page in one scroll</h2>
+<div align="center"><p><strong>Stitched logo</strong> &nbsp;→&nbsp; <strong>Eight hanging silks</strong> &nbsp;→&nbsp; <strong>Six curtained arches</strong> &nbsp;→&nbsp; <strong>Try a full look</strong> &nbsp;→&nbsp; <strong>One endless saree</strong> &nbsp;→&nbsp; <strong>42 sarees in an arc</strong> &nbsp;→&nbsp; <strong>A swinging rail</strong> &nbsp;→&nbsp; <strong>Films</strong> &nbsp;→&nbsp; <strong>Seven bridal lamps</strong> &nbsp;→&nbsp; <strong>Weave your own</strong> &nbsp;→&nbsp; <strong>The last silk</strong></p>
+<table>
+<tr>
+<td align="center" width="280"><h2>42</h2>sarees in one row</td>
+<td align="center" width="280"><h2>8</h2>full looks to try</td>
+<td align="center" width="280"><h2>25</h2>pieces on the rail</td>
+</tr>
+<tr>
+<td align="center"><h2>7</h2>bridal lamps</td>
+<td align="center"><h2>5</h2>films</td>
+<td align="center"><h2>9</h2>screen sizes checked</td>
+</tr>
+</table></div><hr>
+<h2 id="take-the-tour">Take the tour</h2>
+<h3 id="1-the-logo-opens-the-page">1. The logo opens the page</h3>
+<img src="screenshots/02-logo-silk.jpg" alt="A red silk falls behind the ARUVI logo" width="100%"><p>A red thread stitches the logo, the letters are thrown in and the year rolls up to 1952. Then a red silk falls behind it, with the house name woven into its border.</p>
+<p><strong>The silk is also the loading screen.</strong> While it covers the page, the first section is hung up behind it.</p>
+<p><sub>Build it: <a href="prompts.html#4-opening-the-stitched-logo">prompt 4</a>, <a href="prompts.html#5-floating-menu">5</a> · How it works: <a href="pseudocode.html#5-the-stitched-logo">pseudocode 5</a>, <a href="pseudocode.html#6-the-silk-that-hides-the-change">6</a></sub></p>
+<br><h3 id="2-eight-hanging-silks">2. Eight hanging silks</h3>
+<p>The first screen, at the top of this page. The headline is stitched into the cloth and bends with every fold. Pick another silk and a thick fold rolls across: old silk on one side, new silk on the other, and the woman changes along the same line.</p>
+<p><sub>Build it: <a href="prompts.html#6-hero-a-hanging-silk">prompt 6</a>, <a href="prompts.html#3-silk-that-catches-the-light">3</a> · How it works: <a href="pseudocode.html#4-two-threads-and-one-lamp">pseudocode 4</a>, <a href="pseudocode.html#8-one-fold-two-silks">8</a></sub></p>
+<br><h3 id="3-six-moods">3. Six moods</h3>
+<img src="screenshots/03-six-moods.jpg" alt="Six temple arches with silk curtains, one drawn aside" width="100%"><p>Six temple arches, each closed with its own silk. Reach one and the curtain parts. The cloth never shrinks, it gathers into deeper folds, and that is why it looks real.</p>
+<p><sub>Build it: <a href="prompts.html#7-six-moods">prompt 7</a> · How it works: <a href="pseudocode.html#9-a-curtain-that-keeps-its-width">pseudocode 9</a></sub></p>
+<br><h3 id="4-try-the-look">4. Try the Look</h3>
+<img src="screenshots/04-try-the-look.jpg" alt="A line of women in sarees with six pieces beside them" width="100%"><img src="screenshots/05-look-close.jpg" alt="Close view of one look with the choker in colour" width="100%"><p>Eight women in a line. Turn it, and each one grows into the next place. Point at the necklace, the bangles or the blouse, and the picture glides in to where she wears it. All six pieces go into the bag with one button.</p>
+<p><sub>Build it: <a href="prompts.html#8-try-the-look">prompt 8</a> · How it works: <a href="pseudocode.html#10-the-line-up">pseudocode 10</a>, <a href="pseudocode.html#11-looking-closely-at-one-piece">11</a></sub></p>
+<br><h3 id="5-one-endless-saree">5. One endless saree</h3>
+<img src="screenshots/06-the-muse.jpg" alt="A red saree curving through the dark with photographs woven into it" width="100%"><p>One saree runs through a dark theatre with ten photographs woven into it. Pull it along with your hand. It never ends.</p>
+<p><sub>Build it: <a href="prompts.html#9-one-endless-saree">prompt 9</a> · How it works: <a href="pseudocode.html#12-the-saree-that-never-ends">pseudocode 12</a></sub></p>
+<br><h3 id="6-find-your-forever-saree">6. Find your forever saree</h3>
+<img src="screenshots/07-forever-saree.jpg" alt="Women in sarees standing taller than their bright cards" width="100%"><p>All 42 sarees in one endless arc, with filters for kind, colour and price. Each woman is taller than her card, so she seems to step out of it.</p>
+<p><sub>Build it: <a href="prompts.html#10-find-your-forever-saree">prompt 10</a> · How it works: <a href="pseudocode.html#13-the-arc-of-cards">pseudocode 13</a></sub></p>
+<br><h3 id="7-the-rack">7. The Rack</h3>
+<img src="screenshots/08-the-rack.jpg" alt="Silk sarees on wooden hangers along a rail" width="100%"><img src="screenshots/09-rack-close.jpg" alt="One checked saree taken off the rail, with sizes and price" width="100%"><p>25 pieces on a rail. Brush along it and the clothes swing and push each other aside. Tap one to take it off the rail and see its front, back and sizes.</p>
+<p><strong>They are flat photos.</strong> Each one hangs on a sheet that bends along a short chain, and that is enough to make it cloth.</p>
+<p><sub>Build it: <a href="prompts.html#11-the-rack">prompt 11</a> · How it works: <a href="pseudocode.html#14-clothes-that-swing">pseudocode 14</a></sub></p>
+<br><h3 id="8-silk-in-motion">8. Silk, in motion</h3>
+<img src="screenshots/10-silk-in-motion.jpg" alt="A strip of upright films with the middle one largest" width="100%"><p>Five upright films on a strip that drifts by itself. Tap the middle one: it opens over the whole screen with sound and works like the stories you know.</p>
+<p><sub>Build it: <a href="prompts.html#12-silk-in-motion">prompt 12</a> · How it works: <a href="pseudocode.html#15-the-strip-of-films">pseudocode 15</a></sub></p>
+<br><h3 id="9-the-bridal-collection">9. The Bridal Collection</h3>
+<img src="screenshots/11-bridal.jpg" alt="A bride under an arch of marigolds with burning brass lamps" width="100%"><p>A temple corridor before dawn, and you carry the flame. Touch a brass lamp and its bride steps out of the dark. Eight flames light the stone, the brass, the flowers and the silk.</p>
+<p><sub>Build it: <a href="prompts.html#13-the-bridal-collection">prompt 13</a> · How it works: <a href="pseudocode.html#16-one-flame-many-lamps">pseudocode 16</a></sub></p>
+<br><h3 id="10-the-loom">10. The Loom</h3>
+<img src="screenshots/12-the-loom.jpg" alt="A wooden loom with half-woven cloth" width="100%"><img src="screenshots/13-loom-finished.jpg" alt="The finished saree beside its price" width="100%"><p>Pick three silks and weave them into one saree: border, body and pallu. Every row remembers which silk it was woven in, so a change travels down the cloth. Then the finished saree lifts off the loom.</p>
+<p><sub>Build it: <a href="prompts.html#14-the-loom">prompt 14</a> · How it works: <a href="pseudocode.html#17-the-loom-that-remembers">pseudocode 17</a></sub></p>
+<br><h3 id="11-the-last-silk">11. The last silk</h3>
+<img src="screenshots/14-footer.jpg" alt="A maroon silk with ARUVI stitched across it in gold" width="100%"><p>The page ends the way it began. The name is stitched across one hanging silk, and the links are printed on the cloth.</p>
+<p><sub>Build it: <a href="prompts.html#15-footer">prompt 15</a>, <a href="prompts.html#16-text-ribbon-and-bag">16</a> · How it works: <a href="pseudocode.html#18-the-jelly-ribbon">pseudocode 18</a>, <a href="pseudocode.html#19-one-bag-for-the-whole-page">19</a></sub></p>
+<br><h3 id="12-on-a-phone">12. On a phone</h3>
+<img src="screenshots/15-phone-first.jpg" alt="Three phones with the hero, the six moods and Try the Look" width="100%"><img src="screenshots/16-phone-second.jpg" alt="Three phones with the saree row, the bridal lamps and the loom" width="100%"><p>Every section has its own phone layout and fits exactly one screen. A stroke to the side moves the section, a stroke up or down always scrolls the page.</p>
+<p><sub>Build it: <a href="prompts.html#17-phones">prompt 17</a> · How it works: <a href="pseudocode.html#3-sharpness-that-steps-down">pseudocode 3</a>, <a href="pseudocode.html#13-the-arc-of-cards">13</a></sub></p>
+<hr>
+<h2 id="smooth-although-so-much-moves">Smooth, although so much moves</h2>
+<ul>
+<li>Only the scene you are looking at is drawn. All others rest.</li>
+<li>The next scenes are prepared one by one while the page stands still.</li>
+<li>On a slower machine the scenes give up a little sharpness first, so the movement stays even.</li>
+</ul>
+<p>More about it in <a href="how-we-made.html#5-making-it-smooth">how-we-made.md</a>.</p>
+<hr>
+<h2 id="build-your-own">Build your own</h2>
+<ol>
+<li><strong>Collect your pictures.</strong> The list is at the top of <a href="prompts.html#what-you-need-to-bring">prompts.md</a>.</li>
+<li><strong>Paste the master brief</strong> into your AI coding agent. It sets the rules for the whole project.</li>
+<li><strong>Go prompt by prompt,</strong> in order. Give the agent the matching screenshot each time.</li>
+<li><strong>Keep <a href="pseudocode.html">pseudocode.md</a> in the project,</strong> so the agent can look up the difficult parts.</li>
+<li><strong>Check every step</strong> on a laptop and on a phone before you paste the next prompt.</li>
+</ol>
+<p>It does not have to be sarees. Suits, curtains, carpets or scarves work the same way: one material, good cut-out photos, and one thing to do in each section.</p>
+<p><sub>ARUVI is a demo brand. Its name, its history, the product names and the prices were made up for this project.</sub></p>
+<div align="center">
+<br><p><strong>Start here → <a href="prompts.html">prompts.md</a></strong></p>
+</div>
+</main></body></html>
