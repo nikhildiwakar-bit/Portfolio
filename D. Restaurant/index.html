@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>D Restaurant</title>
+<meta name="claude:search" content="Website for D Restaurant, a vegetarian burger and pizza place, with 3D food on loud coloured walls. Visitors swipe combos, stack a burger by scrolling, pile food on a kitchen scale, spin a pizza, tear off offer posters and place a demo order that gets packed into a paper bag. A restaurant landing page and food ordering demo.">
+<meta name="description" content="D Restaurant: burgers, pizza, samosas and donuts. Build an order and watch it being packed.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5a800">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23a9143c'/><path d='M8 6h8a10 10 0 0 1 0 20H8zm6 6v8h2a4 4 0 0 0 0-8z' fill='%23fff0d4'/></svg>">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="loader" aria-hidden="true"><div class="logo big"><i class="bun"></i><b>D</b><span>Restaurant</span><i class="heel"></i></div></div>
+
+<header>
+  <a class="logo" href="#combos" aria-label="D Restaurant, back to top"><i class="bun"></i><b>D</b><span>Restaurant</span><i class="heel"></i></a>
+  <button id="menuBtn" aria-expanded="false" aria-controls="nav">Sections</button>
+  <nav id="nav">
+    <a href="#combos">Combos</a><a href="#stack">Burger</a><a href="#menu">Menu</a><a href="#scale">Scale</a><a href="#pizza">Pizza</a><a href="#offers">Offers</a>
+  </nav>
+  <a class="btn" id="cartBtn" href="#order">Order</a>
+</header>
+
+<main>
+  <section id="combos" aria-label="Combos">
+    <div class="word" aria-hidden="true"></div>
+    <canvas class="stage" role="img" aria-label="3D view of the combo"></canvas>
+    <div class="bar">
+      <div class="say"><h1></h1><p></p></div>
+      <div class="pager"><button id="prev" aria-label="Previous combo">←</button><div id="comboTabs"></div><button id="next" aria-label="Next combo">→</button></div>
+      <div class="buy"><strong class="price"></strong><button class="btn" id="comboAdd">Add to order</button></div>
+    </div>
+  </section>
+
+  <section id="stack" class="tall" aria-label="The D Special, layer by layer">
+    <div class="pin">
+      <div class="weight" aria-hidden="true">0 g</div>
+      <canvas class="stage" role="img" aria-label="A 3D burger that builds itself while you scroll"></canvas>
+      <div class="side"><h2>Ten layers. Built while you scroll.</h2><p id="layerSay"></p></div>
+      <ol id="layers" reversed></ol>
+      <div class="buy"><strong class="price"></strong><button class="btn dark" data-add="special">Add the D Special</button></div>
+    </div>
+  </section>
+
+  <section id="menu" aria-label="Menu">
+    <div class="wrap">
+      <div id="menuTabs" role="group" aria-label="Kind of food"></div>
+      <p class="hint">The whole kitchen is vegetarian. Tap a card and it goes on your order.</p>
+      <div id="cards"></div>
+    </div>
+  </section>
+
+  <section id="scale" aria-label="Kitchen scale">
+    <canvas class="stage" role="img" aria-label="A 3D kitchen scale with your food on it"></canvas>
+    <div class="pick"><h2>Pile it up</h2><p>Tap a food to drop it on the pan. Match a combo and the price falls.</p><div id="scaleItems"></div></div>
+    <div class="read"><strong id="scaleG">0 g</strong><p id="scaleSay" aria-live="polite"></p><p class="price" id="scaleP"></p>
+      <div class="row"><button class="link" id="scaleUndo">Undo</button><button class="link" id="scaleClear">Clear</button><button class="btn dark" id="scaleAdd">Add all of it</button></div></div>
+  </section>
+
+  <section id="pizza" class="tall" aria-label="Pizza">
+    <div class="pin">
+      <canvas class="stage" role="img" aria-label="A 3D pizza. Drag to spin it"></canvas>
+      <div class="side"><h2 id="pizzaName"></h2><p id="pizzaSay"></p><div id="pizzaTabs" role="group" aria-label="Topping"></div></div>
+      <div class="pull" aria-hidden="true"><strong id="cm">0</strong><span>cm of cheese pull</span></div>
+      <div class="buy"><strong class="price" id="pizzaP"></strong><button class="btn" id="pizzaAdd">Add this pizza</button></div>
+    </div>
+  </section>
+
+  <section id="offers" aria-label="Offers">
+    <div id="posters"></div>
+    <div class="bar">
+      <div class="say"><h2 id="offerName"></h2><p id="offerSay" aria-live="polite"></p></div>
+      <div class="pager"><div id="offerTabs"></div><button id="tear">Tear it off</button></div>
+      <div class="buy"><button class="btn" id="offerAdd">Add this offer</button></div>
+    </div>
+  </section>
+
+  <section id="order" aria-label="Your order">
+    <div class="bagbox"><canvas class="stage" role="img" aria-label="A 3D paper bag that your order is packed into"></canvas></div>
+    <div class="slip"><div class="sliphead"><b id="slipTitle">Your order</b><span id="slipNo"></span></div><ul id="lines"></ul><div class="total"><span id="totG"></span><strong class="price" id="totP"></strong></div><div id="done" hidden>
+      <p>This is a demo. No kitchen is connected, so nothing was sent or charged.</p><a class="btn dark" id="wa" target="_blank" rel="noopener" hidden>Send on WhatsApp</a><button class="btn dark" id="again">New order</button></div></div>
+    <form id="form" novalidate>
+      <h2>Where should it land?</h2>
+      <div class="seg"><label><input type="radio" name="how" id="how-home" value="home" checked><span>Bring it to me</span></label><label><input type="radio" name="how" id="how-pick" value="pick"><span>I will pick it up</span></label></div>
+      <label for="f-name">Name</label><input id="f-name" autocomplete="name"><small></small>
+      <label for="f-phone">Phone</label><input id="f-phone" type="tel" inputmode="numeric" autocomplete="tel"><small></small>
+      <div id="addrBox"><label for="f-addr">Address</label><input id="f-addr" autocomplete="street-address"><small></small></div>
+      <button class="btn" id="place"></button>
+    </form>
+  </section>
+</main>
+
+<footer id="foot">
+  <canvas class="stage" role="img" aria-label="A giant 3D letter D with food lying around it"></canvas>
+  <div class="bar"><div class="say"><h2>Go on, knock it about</h2><p id="hours"></p></div>
+    <div class="flinks"><a href="#combos">Combos</a><a href="#menu">Menu</a><a href="#scale">Scale</a><a href="#pizza">Pizza</a><a href="#offers">Offers</a></div>
+    <div class="buy"><a class="btn dark" href="#order">Order now</a></div></div>
+  <p class="fine">Dishes, prices, hours and offers are sample content.</p>
+</footer>
+<div id="toast" role="status"></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/food.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
